@@ -7,6 +7,7 @@ import type { AnchorCheckpoint, AnchorVerification } from "./types";
 import type { SecurityStore } from "./store";
 import type { SigningKeyProvider } from "./keys";
 import { verifyCheckpointEnvelope } from "./checkpoint-verification";
+import { requireManagedKey, signManagedCheckpoint, type ManagedTransitConfig, type CheckpointManifest } from "./transit-checkpoint";
 
 function safeIdentity(id:string):void {if(!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(id))throw new Error("Unsafe investigation identity.");}
 
@@ -30,7 +31,36 @@ export class FileAnchorStore implements IndependentAnchorStore {
 export function configuredAnchorStore(databaseFilename: string): FileAnchorStore | null { const root = process.env.CAUSAL_PROOF_ANCHOR_DIR; return root ? new FileAnchorStore(root, databaseFilename) : null; }
 
 export function createCheckpoint(repo: InvestigationRepository, security: SecurityStore, investigationId: string, actorUserId: string, keyProvider: SigningKeyProvider, anchorStore: IndependentAnchorStore, keyId: string, createdAt = new Date().toISOString()): AnchorCheckpoint {
-  const events = repo.ledger(investigationId); const last = events.at(-1); if (!last) throw new Error("Cannot anchor an investigation with no ledger events."); const manifest = { investigationId, eventCount: events.length, ledgerHeadHash: last.eventHash, checkpointSequence: last.sequence, schemaVersion: repo.schemaVersion(), createdAt, keyId, algorithm: "Ed25519" as const }; const signature = keyProvider.sign(keyId, manifest); const checkpoint: AnchorCheckpoint = { checkpointId: `checkpoint-${hashCanonical(manifest).slice(7, 23)}`, investigationId, checkpointSequence: last.sequence, eventCount: events.length, ledgerHeadHash: last.eventHash, schemaVersion: repo.schemaVersion(), createdAt, keyId, algorithm: "Ed25519", signature, manifest, anchorPath: "" }; const anchorPath = anchorStore.publish(checkpoint); const stored = { ...checkpoint, anchorPath }; security.saveCheckpoint(stored); security.appendSecurity("anchor.published", actorUserId, investigationId, { checkpointId: stored.checkpointId, eventCount: stored.eventCount, keyId }, createdAt); repo.appendCustomEvent(investigationId, "anchor.published", { checkpointId: stored.checkpointId, checkpointSequence: stored.checkpointSequence }, actorUserId, createdAt); return stored;
+  safeIdentity(investigationId); if(!repo.verifyIntegrity(investigationId).valid)throw new Error("Ledger integrity verification failed."); const registered=security.getKey(keyId); if(!registered||registered.status!=="active"||registered.algorithm!=="Ed25519"||!Number.isFinite(Date.parse(registered.validFrom))||!Number.isFinite(Date.parse(createdAt))||Date.parse(registered.validFrom)>Date.parse(createdAt))throw new Error("Checkpoint signing key is not active and trusted."); const events = repo.ledger(investigationId); const last = events.at(-1); if (!last) throw new Error("Cannot anchor an investigation with no ledger events."); const manifest = { investigationId, eventCount: events.length, ledgerHeadHash: last.eventHash, checkpointSequence: last.sequence, schemaVersion: repo.schemaVersion(), createdAt, keyId, algorithm: "Ed25519" as const }; const signature = keyProvider.sign(keyId, manifest); const checkpoint: AnchorCheckpoint = { checkpointId: `checkpoint-${hashCanonical(manifest).slice(7, 23)}`, investigationId, checkpointSequence: last.sequence, eventCount: events.length, ledgerHeadHash: last.eventHash, schemaVersion: repo.schemaVersion(), createdAt, keyId, algorithm: "Ed25519", signature, manifest, anchorPath: "" }; if(!verifyCheckpointEnvelope(checkpoint,investigationId,events,registered.publicKeyPem).valid)throw new Error("Checkpoint signature verification failed."); const anchorPath = anchorStore.publish(checkpoint); const stored = { ...checkpoint, anchorPath }; security.saveCheckpoint(stored); security.appendSecurity("anchor.published", actorUserId, investigationId, { checkpointId: stored.checkpointId, eventCount: stored.eventCount, keyId }, createdAt); repo.appendCustomEvent(investigationId, "anchor.published", { checkpointId: stored.checkpointId, checkpointSequence: stored.checkpointSequence }, actorUserId, createdAt); return stored;
+}
+
+
+/** Managed signer takes only the exact existing checkpoint manifest. Recheck
+ * current trust and complete ledger/prefix after the asynchronous provider call. */
+export async function createManagedCheckpoint(repo:InvestigationRepository,security:SecurityStore,investigationId:string,actorUserId:string,anchorStore:IndependentAnchorStore,config:ManagedTransitConfig,signer:(manifest:CheckpointManifest)=>Promise<string>=m=>signManagedCheckpoint(config,m),createdAt=new Date().toISOString(),authorizeAfter?:()=>Promise<void>):Promise<AnchorCheckpoint> {
+  safeIdentity(investigationId);
+  const checkActor=()=>{const actor=security.getUserById(actorUserId);if(!actor||actor.disabled||(actor.role!=="administrator"&&security.membershipRole(investigationId,actorUserId)!=="lead_investigator"))throw new Error("Checkpoint actor no longer authorized.");};
+  checkActor();
+  const key=requireManagedKey(security,config,createdAt);
+  if(!repo.verifyIntegrity(investigationId).valid)throw new Error("Ledger integrity verification failed.");
+  const events=repo.ledger(investigationId),last=events.at(-1);
+  if(!last)throw new Error("Cannot anchor an investigation with no ledger events.");
+  const manifest:CheckpointManifest=Object.freeze({investigationId,eventCount:events.length,ledgerHeadHash:last.eventHash,checkpointSequence:last.sequence,schemaVersion:repo.schemaVersion(),createdAt,keyId:key.keyId,algorithm:"Ed25519"});
+  const signature=await signer(manifest);
+  if(authorizeAfter)await authorizeAfter();
+  checkActor();
+  if(repo.schemaVersion()!==manifest.schemaVersion)throw new Error("Checkpoint schema changed while signing.");
+  const currentKey=requireManagedKey(security,config,createdAt);
+  if(!repo.verifyIntegrity(investigationId).valid)throw new Error("Ledger integrity verification failed.");
+  const current=repo.ledger(investigationId);
+  const checkpoint:AnchorCheckpoint={checkpointId:`checkpoint-${hashCanonical(manifest).slice(7,23)}`,...manifest,signature,manifest,anchorPath:""};
+  const verified=verifyCheckpointEnvelope(checkpoint,investigationId,current,currentKey.publicKeyPem);
+  if(!verified.valid)throw new Error("Managed checkpoint verification failed.");
+  const stored={...checkpoint,anchorPath:anchorStore.publish(checkpoint)};
+  security.saveCheckpoint(stored);
+  security.appendSecurity("anchor.published",actorUserId,investigationId,{checkpointId:stored.checkpointId,eventCount:stored.eventCount,keyId:key.keyId,provider:config.mode},createdAt);
+  repo.appendCustomEvent(investigationId,"anchor.published",{checkpointId:stored.checkpointId,checkpointSequence:stored.checkpointSequence},actorUserId,createdAt);
+  return stored;
 }
 
 export function verifyAgainstAnchor(repo: InvestigationRepository, security: SecurityStore, investigationId: string, anchorStore: IndependentAnchorStore | null): AnchorVerification {

@@ -388,6 +388,11 @@ export class InvestigationRepository {
       .run(investigation.id, nextVersion, digest, JSON.stringify(graph), this.now());
   }
 
+  checkpointWal():void {
+    const results=this.db.pragma("wal_checkpoint(TRUNCATE)") as {busy?:number}[];
+    if(results.some((entry)=>entry.busy))throw new Error("SQLite WAL checkpoint incomplete.");
+  }
+
   rawForTests() { return this.db; }
 }
 

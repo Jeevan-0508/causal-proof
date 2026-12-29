@@ -45,7 +45,7 @@ export async function createEncryptedBackup(filename:string,passphrase:string,cr
   validateSqlite(snapshot);
   let schemaVersion:number;
   const repo=new InvestigationRepository({filename:snapshot});
-  try{schemaVersion=repo.schemaVersion();for(const entry of repo.listInvestigations())if(!repo.verifyIntegrity(entry.id).valid)throw new Error("Backup refused: a case failed integrity verification."); const check=repo.rawForTests().pragma("wal_checkpoint(TRUNCATE)") as {busy?:number}[];if(check.some((entry)=>entry.busy))throw new Error("Backup snapshot checkpoint incomplete.");}finally{repo.close();}
+  try{schemaVersion=repo.schemaVersion();for(const entry of repo.listInvestigations())if(!repo.verifyIntegrity(entry.id).valid)throw new Error("Backup refused: a case failed integrity verification."); repo.checkpointWal();}finally{repo.close();}
   if(fs.statSync(snapshot).size>MAX_BYTES)throw new Error("Backup exceeds local recovery size limit.");
   const bytes=fs.readFileSync(snapshot),salt=randomBytes(16),iv=randomBytes(12);
   const envelope:EncryptedBackup={format:"causal-proof-encrypted-backup",version:2,algorithm:"aes-256-gcm",kdf:"scrypt",createdAt,schemaVersion,salt:salt.toString("base64url"),iv:iv.toString("base64url"),authTag:"",ciphertext:""};
@@ -81,8 +81,7 @@ function inspectPrepared(filename:string,claimedVersion?:number,revokeSessions=f
    try {for(const user of security.listUsers())security.revokeAllSessions(user.id,null);}
    finally{security.close();}
   }
-  const database=repo.rawForTests();const checkpoint=database.pragma("wal_checkpoint(TRUNCATE)") as {busy?:number}[];
-  if(checkpoint.some((result)=>result.busy))throw new Error("Recovery snapshot WAL checkpoint incomplete.");
+  repo.checkpointWal();
   return {schemaVersion:repo.schemaVersion(),investigationIds:ids};
  }finally{repo.close();}
 }
