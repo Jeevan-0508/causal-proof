@@ -34,7 +34,7 @@ export function replayDecisionPoint(investigation: Investigation, decisionPointI
   const historicalEvidence = reconstructEvidenceAt(investigation, knowledgeTime(decisionEvent));
   const knownEvidenceIds = historicalEvidence.map((record) => record.id);
   const knownEvidenceSet = new Set(knownEvidenceIds);
-  const priorDecisionIds = getDecisionPoints(investigation).filter((point) => point.id !== decisionPointId && Date.parse(point.decidedAt) < cutoff).map((point) => point.id);
+  const priorDecisionIds = getDecisionPoints(investigation).filter((point) => point.id !== decisionPointId && knownEventSet.has(point.eventId) && Date.parse(point.decidedAt) < cutoff).map((point) => point.id);
   const generatedAlertIds = investigation.events.filter((event) => event.kind === "alert" && knownEventSet.has(event.id)).map((event) => event.id);
   const applicableControlIds = investigation.controls.filter((control) => control.targetsHypothesisIds.some((hypothesisId) => {
     const hypothesis = investigation.causalEdges.find((edge) => edge.id === hypothesisId);

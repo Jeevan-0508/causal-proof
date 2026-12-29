@@ -88,3 +88,21 @@ test("body cap is enforced even with no content-length; duplicates and valid con
  expect(secondRecord.contradictsEvidenceIds).toEqual([evidenceId]);
  expect((await intake(send({...draft,source:"fixture://third-source",contradictsEvidenceIds:[evidenceId,evidenceId]}),context(a.id))).status).toBe(400);
 });
+
+test("graph authoring binds case evidence, rejects stale parent and foreign evidence, and cannot bypass revision route",async()=>{
+ const {a,send,context}=await setup();
+ const {POST:saveGraph}=await import("../app/api/investigations/[id]/route");
+ const result=await intake(send(draft),context(a.id));const {evidenceId}=await result.json();
+ const repo=openInvestigationRepository();const version=repo.listGraphVersions(a.id).at(-1)!;repo.close();
+ const nodes=[{id:"actual-condition",label:"Reported outage",kind:"condition",temporalAnchor:null},{id:"actual-outcome",label:"Service unavailable",kind:"outcome",temporalAnchor:null}];
+ const edge={...demoInvestigation.causalEdges[0],id:"actual-hypothesis",from:nodes[0].id,to:nodes[1].id,label:"Possible service failure",supportingEvidenceIds:[evidenceId],contradictingEvidenceIds:[],interventionEvidenceIds:[],confounderNodeIds:[],missingEvidenceIds:[],causalStatus:"unidentifiable",evidenceMode:"observational",temporalOnly:false};
+ const graph={causalNodes:nodes,causalEdges:[edge],controls:[]};
+ const forged={...graph,causalEdges:[{...edge,supportingEvidenceIds:["foreign-evidence"]}]};
+ expect((await saveGraph(send({graph:forged,expectedVersion:version.version,expectedGraphHash:version.graphHash}),context(a.id))).status).toBe(400);
+ expect((await saveGraph(send({graph}),context(a.id))).status).toBe(400);
+ const saved=await saveGraph(send({graph,expectedVersion:version.version,expectedGraphHash:version.graphHash}),context(a.id));expect(saved.status).toBe(200);
+ expect((await saveGraph(send({graph,expectedVersion:version.version,expectedGraphHash:version.graphHash}),context(a.id))).status).toBe(400);
+ const persisted=(await saved.json()).investigation;
+ expect(persisted.causalEdges[0].supportingEvidenceIds).toEqual([evidenceId]);
+ expect((await replaceCase(send({investigation:{...persisted,causalNodes:[],causalEdges:[]}},"PUT"),context(a.id))).status).toBe(400);
+});

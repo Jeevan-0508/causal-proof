@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { randomUUID } from "node:crypto";
+import { investigationAtDecisionGraph } from "../domain/graph-history";
 import { constructEvidenceRecord } from "../domain/evidence-intake";
 import path from "node:path";
 import Database from "better-sqlite3";
@@ -149,7 +150,7 @@ export class InvestigationRepository {
   persistReplay(investigationId: string, replay: DecisionReplay, actorId = "local-investigator"): void {
     this.requireInvestigation(investigationId);
     if (replay.investigationId !== investigationId) throw new Error("Cross-investigation replay reference rejected.");
-    const expected = replayDecisionPoint(this.loadInvestigation(investigationId), replay.decisionPoint.id);
+    const expected = replayDecisionPoint(this.investigationForDecision(investigationId,replay.decisionPoint.id), replay.decisionPoint.id);
     const replayComparable = { ...replay, replayHash: undefined }; const expectedComparable = { ...expected, replayHash: undefined };
     if (expected.replayHash !== replay.replayHash || hashCanonical(replayComparable) !== hashCanonical(expectedComparable)) throw new Error("Replay hash or historical snapshot mismatch.");
     const createdAt = this.now();
@@ -166,10 +167,10 @@ export class InvestigationRepository {
   persistBranch(investigationId: string, branch: InvestigationBranch, simulation: SimulationResult, actorId = "local-investigator"): InvestigationBranch {
     this.requireInvestigation(investigationId);
     if (branch.parentInvestigationId !== investigationId) throw new Error("Cross-investigation branch attachment rejected.");
-    const investigation = this.loadInvestigation(investigationId); const replay = replayDecisionPoint(investigation, branch.forkDecisionPointId); if (branch.replayHash !== replay.replayHash) throw new Error("Branch replay binding mismatch.");
+    const investigation = this.investigationForDecision(investigationId,branch.forkDecisionPointId); const replay = replayDecisionPoint(investigation, branch.forkDecisionPointId); if (branch.replayHash !== replay.replayHash) throw new Error("Branch replay binding mismatch.");
     const alternative = defaultDecisionAlternatives(investigation, replay).find((item) => item.id === branch.chosenAlternativeId); if (!alternative) throw new Error("Unknown decision alternative for branch.");
     const expectedResult = evaluateDecisionAlternative(investigation, replay, alternative, branch.seed); const expectedBranch = createInvestigationBranch(investigation, replay, expectedResult, branch.forkedAt);
-    if (expectedResult.resultHash !== branch.resultHash || expectedResult.simulation.input.inputHash !== branch.simulationInputHash || expectedResult.simulation.input.inputHash !== simulation.input.inputHash) throw new Error("Branch simulation provenance or result hash mismatch.");
+    if (expectedResult.resultHash !== branch.resultHash || expectedResult.simulation.input.inputHash !== branch.simulationInputHash || hashCanonical(expectedResult.simulation) !== hashCanonical(simulation)) throw new Error("Branch simulation provenance or result hash mismatch.");
     const createdAt = this.now();
     this.transaction(() => {
       this.db.prepare(`INSERT INTO simulations(input_hash, investigation_id, seed, model_version, input_json, result_json, created_at)
@@ -203,20 +204,29 @@ export class InvestigationRepository {
     return rows.map((row) => JSON.parse(String(row.data)) as SimulationResult);
   }
 
+  investigationForDecision(investigationId:string,decisionPointId:string):Investigation {
+    return investigationAtDecisionGraph(this.loadInvestigation(investigationId),this.listGraphVersions(investigationId),decisionPointId).investigation;
+  }
+
   listGraphVersions(investigationId: string): Array<{ version: number; graphHash: string; graph: unknown; createdAt: string }> {
     this.requireInvestigation(investigationId);
     const rows = this.db.prepare("SELECT version, graph_hash AS graphHash, graph_json AS graphJson, created_at AS createdAt FROM causal_graph_versions WHERE investigation_id = ? ORDER BY version ASC").all(investigationId) as Array<Record<string, unknown>>;
     return rows.map((row) => ({ version: Number(row.version), graphHash: String(row.graphHash), graph: JSON.parse(String(row.graphJson)), createdAt: String(row.createdAt) }));
   }
 
-  saveGraphRevision(investigationId: string, graph: GraphState, actorId = "local-investigator", note = "Graph studio revision"): Investigation {
-    const current = this.loadInvestigation(investigationId);
-    const validation = validateGraphEdit(current, graph);
-    if (!validation.valid) throw new Error(validation.issues.filter((issue) => issue.severity === "error").map((issue) => issue.message).join(" ") || "Graph revision rejected.");
-    const saved = this.saveInvestigation({ ...current, ...graph }, actorId);
-    const version = this.listGraphVersions(investigationId).at(-1);
-    this.append(investigationId, "graph.versioned", actorId, this.now(), { version: version?.version, graphHash: version?.graphHash, note });
-    return saved;
+  saveGraphRevision(investigationId: string, graph: GraphState, actorId = "local-investigator", note = "Graph studio revision", expected?:{version:number;graphHash:string}): Investigation {
+    return this.db.transaction(()=>{
+      const current=this.loadInvestigation(investigationId);
+      const parent=this.listGraphVersions(investigationId).at(-1);
+      if(expected && (parent?.version!==expected.version || parent?.graphHash!==expected.graphHash)) throw new Error("Stale graph revision or graph parent hash mismatch; reload the investigation before editing.");
+      const validation=validateGraphEdit(current,graph);
+      if(!validation.valid)throw new Error(validation.issues.filter((issue)=>issue.severity==="error").map((issue)=>issue.message).join(" ")||"Graph revision rejected.");
+      if(parent?.graphHash===hashCanonical(graph))return current;
+      const saved=this.saveInvestigation({...current,...graph},actorId);
+      const version=this.listGraphVersions(investigationId).at(-1);
+      this.append(investigationId,"graph.versioned",actorId,this.now(),{version:version?.version,graphHash:version?.graphHash,note});
+      return saved;
+    }).immediate();
   }
 
   persistCopilotRun(answer: CopilotAnswer, actorUserId: string): CopilotRun {
@@ -344,9 +354,12 @@ export class InvestigationRepository {
       }
     }
     const graph = { causalNodes: investigation.causalNodes, causalEdges: investigation.causalEdges, controls: investigation.controls };
-    const nextVersion = Number((this.db.prepare("SELECT COALESCE(MAX(version), 0) + 1 AS nextVersion FROM causal_graph_versions WHERE investigation_id = ?").get(investigation.id) as { nextVersion?: number } | undefined)?.nextVersion ?? 1);
+    const latest=this.listGraphVersions(investigation.id).at(-1);
+    const digest=hashCanonical(graph);
+    if(latest?.graphHash===digest) return;
+    const nextVersion=(latest?.version??0)+1;
     this.db.prepare(`INSERT INTO causal_graph_versions(investigation_id, version, graph_hash, graph_json, created_at) VALUES (?, ?, ?, ?, ?)`)
-      .run(investigation.id, nextVersion, hashCanonical(graph), JSON.stringify(graph), this.now());
+      .run(investigation.id, nextVersion, digest, JSON.stringify(graph), this.now());
   }
 
   rawForTests() { return this.db; }

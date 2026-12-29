@@ -95,3 +95,12 @@ button { color: inherit; cursor: pointer; }
 .evidence-intake-form fieldset label { display: flex; flex-direction: row; align-items: center; }
 @media (max-width: 720px) { .evidence-intake-form { grid-template-columns: minmax(0, 1fr); } }
 .evidence-payload { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
+.case-graph { overflow: auto; }
+.case-graph svg { display: block; min-width: max-content; max-width: none; }
+.case-graph .node { height: 85px; overflow: hidden; overflow-wrap: anywhere; }
+.case-graph-edge-list { display:flex; flex-wrap:wrap; gap:10px; padding: 8px; }
+.hypothesis-evidence-fields { display:grid; gap:12px; }
+.hypothesis-evidence-fields label { display:flex; flex-wrap:wrap; gap:6px; align-items:center; overflow-wrap:anywhere; }
+.hypothesis-evidence-fields textarea { width:100%; min-height:80px; resize:vertical; }
+.case-graph { max-width: 100%; }
+.case-graph svg { width: auto; min-height: 0; }

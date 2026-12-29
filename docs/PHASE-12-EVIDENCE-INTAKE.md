@@ -60,9 +60,10 @@ Decision replay module is selected.
 - Lint 80 source files, TypeScript, Next production build and showcase
   build/verification, npm audit 0 known findings at test time.
 - Authenticated browser specification extended for actual case entry, source
-  form, evidence drawer, same-filename second case and reload isolation. It has
-  not executed in this cloud environment (Chromium binary missing; pinned
-  browser download received HTTP 403). Run the browser test before release:
+  form, evidence drawer, same-filename second case and reload isolation. Independent Windows validation of the exact Phase 12 archive passed 1/1
+  (actual Chrome 159.0.8154.108, Node 24.21; test 10.8 seconds, total 18.1
+  seconds). The isolated loopback test server was confirmed closed afterward.
+  Re-run the browser test after later changes:
   `npx playwright test -c playwright.import.config.ts`.
 
 ## Boundaries and next step

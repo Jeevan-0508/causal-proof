@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { evidenceStateAt } from "./historical";
 import { hashCanonical } from "./canonical";
 import { reconstructTimeline, validateCausalGraph } from "./kernel";
 import { CausalEdgeSchema, CausalNodeSchema, ControlSchema, type CausalEdge, type CausalNode, type EvidenceRecord, type HypothesisAssessment, type IncidentEvent, type Investigation, type TimelineItem, type ValidationIssue } from "./types";
@@ -72,8 +73,9 @@ export function buildForensicTimeline(investigation: Investigation, cutoff?: str
     rows.push({ id: item.id, kind: "event", label: item.summary, source: item.sourceRef, event: item, clocks: { occurrence: item.occurredAt, detection: item.detectedAt ?? undefined, ingestion: item.ingestedAt, knowledge }, availableAt: knowledge, excludedByCutoff: Date.parse(knowledge) > cutoffTime, flags: item.flags });
   }
   for (const record of investigation.evidence) {
-    rows.push({ id: record.id, kind: "evidence", label: record.title, source: record.source, evidence: record, clocks: { occurrence: record.observedAt, availability: record.availableAt }, availableAt: record.availableAt, excludedByCutoff: Date.parse(record.availableAt) > cutoffTime, flags: [] });
-    for (const mutation of record.history) rows.push({ id: mutation.id, kind: "mutation", label: `${mutation.kind} · ${record.title}`, source: record.source, evidence: record, mutationId: mutation.id, clocks: { mutation: mutation.recordedAt }, availableAt: mutation.recordedAt, excludedByCutoff: Date.parse(mutation.recordedAt) > cutoffTime, flags: [] });
+    const scopedRecord=cutoff?evidenceStateAt(record,cutoff)?.record:record;
+    rows.push({ id: record.id, kind: "evidence", label: record.title, source: record.source, evidence: scopedRecord, clocks: { occurrence: record.observedAt, availability: record.availableAt }, availableAt: record.availableAt, excludedByCutoff: Date.parse(record.availableAt) > cutoffTime, flags: [] });
+    for (const mutation of record.history) rows.push({ id: mutation.id, kind: "mutation", label: `${mutation.kind} · ${record.title}`, source: record.source, evidence: Date.parse(mutation.recordedAt)<=cutoffTime?scopedRecord:undefined, mutationId: mutation.id, clocks: { mutation: mutation.recordedAt }, availableAt: mutation.recordedAt, excludedByCutoff: Date.parse(mutation.recordedAt) > cutoffTime, flags: [] });
   }
   return rows.sort((a, b) => Date.parse(a.availableAt) - Date.parse(b.availableAt) || a.id.localeCompare(b.id));
 }
