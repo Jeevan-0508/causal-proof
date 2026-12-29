@@ -22,7 +22,7 @@ export function selectHistoricalGraph(investigation:Investigation,versions:Store
   // An explicitly synthetic, immutable baseline is a declared model, not an
   // assertion it was actually recorded at the fictional decision time.
   const first=sorted[0];
-  if(investigation.id===demoInvestigation.id && hashCanonical(investigation.events)===hashCanonical(demoInvestigation.events) &&
+  if(investigation.id===demoInvestigation.id && hashCanonical(investigation.events.slice(0,demoInvestigation.events.length))===hashCanonical(demoInvestigation.events) &&
     first?.graphHash===baselineHash && hashCanonical(first.graph)===baselineHash) {
     return {version:first.version,graphHash:baselineHash,graph:baseline,status:"synthetic_model"};
   }

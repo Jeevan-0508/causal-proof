@@ -12,3 +12,5 @@ an earlier hash while having a distinct revision. The checkpoint must be from
 the application's signed manifest producer; the independent public key verifies
 the anchored prefix and the output reports anchored/unanchored event counts.
 See [Phase 14](PHASE-14-INTEGRITY-AND-MODEL-VALIDATION.md).
+
+Current packages are version **1.1** with explicit event custody version 2. Version 1.0 packages lack the complete event-sequence binding and are unsupported by the current verifier. See [preservation and upgrade guidance](INVESTIGATION-INTEGRITY-HARDENING.md); do not rewrite or re-sign older artifacts to present them as verified under the new contract.

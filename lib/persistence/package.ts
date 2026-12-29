@@ -1,17 +1,18 @@
 import fs from "node:fs";
 import path from "node:path";
 import { verifySourceFileEvidence } from "../domain/evidence-file";
+import { eventCustodyIssues, EVENT_CUSTODY_VERSION } from "../domain/event-custody";
 import { hashCanonical, hashEvidencePayload } from "../domain/canonical";
 import { InvestigationSchema, type DecisionReplay, type Investigation, type InvestigationBranch, type SimulationResult } from "../domain/types";
 import { investigationAtDecisionGraph } from "../domain/graph-history";
-import { replayDecisionPoint, defaultDecisionAlternatives, evaluateDecisionAlternative, createInvestigationBranch } from "../domain/replay";
+import { replayDecisionPoint, defaultDecisionAlternatives, evaluateDecisionAlternative, createInvestigationBranch, matchesHistoricalReplay } from "../domain/replay";
 import { GraphStateSchema, graphState } from "../domain/workbench";
 import { verifyLedgerEvents, type LedgerEvent, type LedgerVerification } from "./ledger";
 import type { InvestigationRepository } from "./sqlite";
 import type { CopilotReview, CopilotRun } from "../copilot/types";
 import { CopilotAnswerSchema } from "../copilot/types";
 
-export const PORTABLE_PACKAGE_VERSION = "1.0";
+export const PORTABLE_PACKAGE_VERSION = "1.1";
 
 export type IntegrityManifest = {
   manifestId: string;
@@ -150,7 +151,9 @@ export function verifyInvestigationPackage(input: unknown): PortableVerification
     }
     const identitySets=[investigation.events.map((item)=>item.id),investigation.evidence.map((item)=>item.id),investigation.causalNodes.map((item)=>item.id),investigation.causalEdges.map((item)=>item.id),investigation.controls.map((item)=>item.id)];
     if(identitySets.some((ids)=>new Set(ids).size!==ids.length))fail("DUPLICATE_IDENTITY","Investigation contains duplicate identities.");
-    const latestBound=Array.isArray(pack.auditEvents)?pack.auditEvents.filter((event)=>["investigation.created","investigation.saved"].includes(event.eventType)&&typeof (event.payload as {investigationHash?:unknown})?.investigationHash==="string").at(-1):undefined;
+    const stateEntries=Array.isArray(pack.auditEvents)?pack.auditEvents.filter((event)=>["investigation.created","investigation.saved"].includes(event.eventType)&&typeof (event.payload as {investigationHash?:unknown})?.investigationHash==="string"):[];
+    const latestBound=stateEntries.at(-1);
+    for(const issue of eventCustodyIssues(investigation.events,stateEntries))fail("EVENT_CUSTODY_INVALID",issue);
     if(latestBound&&(latestBound.payload as {investigationHash:string}).investigationHash!==hashCanonical(investigation))fail("STATE_BINDING_MISMATCH","Investigation differs from its latest ledger-bound canonical state.");
   }
   const evidenceIds = new Set(investigation?.evidence.map((record) => record.id) ?? []);
@@ -162,9 +165,14 @@ export function verifyInvestigationPackage(input: unknown): PortableVerification
     if (version.graph && hashCanonical(version.graph) !== version.graphHash) fail("GRAPH_HASH_MISMATCH", `Graph hash mismatch at version ${version.version}.`);
   });
   if(investigation&&Array.isArray(pack.graphVersions)&&pack.graphVersions.length>0&&hashCanonical(graphState(investigation))!==pack.graphVersions.at(-1)?.graphHash)fail("GRAPH_CURRENT_MISMATCH","The current graph differs from its latest revision.");
+  if(Array.isArray(pack.auditEvents)&&Array.isArray(pack.replays)){
+    const replayBindings=pack.auditEvents.filter(event=>event.eventType==="decision.replayed").map(event=>hashCanonical(event.payload)).sort();
+    if(hashCanonical(replayBindings)!==hashCanonical(pack.replays.map(replay=>hashCanonical(replay)).sort()))fail("REPLAY_LEDGER_MISMATCH","Replay section differs from ledger-bound replay records.");
+  }
   const replayIds = new Set<string>();
   const replayHashes = new Set<string>();
   if (Array.isArray(pack.replays)) pack.replays.forEach((replay) => {
+    if(replay.eventCustodyVersion!==EVENT_CUSTODY_VERSION)fail("REPLAY_VERSION_UNSUPPORTED","Legacy replay lacks complete event payload binding.");
     replayIds.add(replay.replayId);
     replayHashes.add(replay.replayHash);
     const { replayHash, replayId, ...replayWithoutHash } = replay;
@@ -177,12 +185,7 @@ export function verifyInvestigationPackage(input: unknown): PortableVerification
       try {
         const scope=investigationAtDecisionGraph(investigation,pack.graphVersions,replay.decisionPoint.id).investigation;
         const expected=replayDecisionPoint(scope,replay.decisionPoint.id);
-        const exact=["decisionPoint","knowledgeCutoff","knownEventIds","knownEvidenceIds","generatedAlertIds","priorDecisionIds","applicableControlIds","historicalEvidenceMutationIds","snapshotHash","graphVersionHash","controlConfigurationHash"] as const;
-        const mismatch=exact.some((key)=>hashCanonical(replay[key])!==hashCanonical(expected[key]));
-        // Later append-only records can extend hindsight-excluded sets. An old
-        // immutable replay may omit these new IDs, but cannot include known or
-        // nonexistent IDs as excluded.
-        if(mismatch||replay.hindsightExcludedEventIds.some((id)=>!expected.hindsightExcludedEventIds.includes(id))||replay.hindsightExcludedEvidenceIds.some((id)=>!expected.hindsightExcludedEvidenceIds.includes(id)))fail("REPLAY_SCOPE_MISMATCH",`Replay known snapshot does not match historical records: ${replay.replayId}.`);
+        if(!matchesHistoricalReplay(replay,expected))fail("REPLAY_SCOPE_MISMATCH",`Replay known snapshot does not match historical records: ${replay.replayId}.`);
       }catch{fail("REPLAY_SCOPE_MISMATCH",`Replay cannot be reconstructed: ${replay.replayId}.`);}
     }
   });

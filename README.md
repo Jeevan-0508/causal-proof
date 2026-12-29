@@ -42,13 +42,14 @@ a real-user adoption claim.
 - Playwright browser coverage for evidence, simulation, and replay workflows.
 - Versioned SQLite persistence with transactional writes and restart recovery. Set `CAUSAL_PROOF_DB_PATH` to choose the database file; the default is `.data/causal-proof.sqlite`.
 - Investigation library with isolated IDs, evidence mutation storage, causal graph versions, replay records, simulations, frozen branches, and export manifests.
+- Immutable canonical event records and ordered appends, version 2 event custody and replay payload bindings. [Integrity hardening and safe legacy upgrade](docs/INVESTIGATION-INTEGRITY-HARDENING.md).
 - Append-only per-investigation event ledger with deterministic canonical payload hashes, previous-event links, local count/head anchors, and independent verification.
 - Historical evidence reconstruction that applies only mutations known at the decision cutoff and rejects backdated corrections.
 - Portable `.causalproof.json` packages containing the domain state, mutation history, graph versions, replays, branches, simulations, limitations, and integrity manifest.
 - `npm run verify:package -- path/to/package.json` verifies a package without opening the application database.
 - Optional Ed25519 forensic receipt hooks. Signing is not required and no private keys are stored or bundled.
 - Explicit administrator bootstrap with bcrypt password hashing, expiring/revocable sessions, secure cookies, CSRF protection, and login throttling.
-- Server-side role and membership authorization for investigation reads, evidence changes, replays, branches, exports, anchors, backups, and retention.
+- Server-side role and membership authorization for investigation reads, evidence changes, replays, branches, exports, anchors and retention; whole-workspace backup and restore are administrator-only.
 - Separate security activity log for authentication, permission, membership, integrity, export, key, anchor, backup, restore, and retention events.
 - Signed Ed25519 checkpoint manifests published through a separately configured filesystem anchor and verified against the anchored ledger prefix.
 - Local protected-file key provider with trusted public-key registry, rotation, revocation, and historical signature applicability.

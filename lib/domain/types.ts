@@ -139,6 +139,8 @@ export const DecisionPointSchema = z.object({
 export type DecisionPoint = z.infer<typeof DecisionPointSchema>;
 
 export type DecisionReplay = {
+  eventCustodyVersion: 2;
+  knownEventsHash: string;
   replayId: string;
   investigationId: string;
   decisionPoint: DecisionPoint;

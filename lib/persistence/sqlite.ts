@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { randomUUID } from "node:crypto";
+import { assertEventAppend, eventBinding, eventCustodyIssues } from "../domain/event-custody";
 import { investigationAtDecisionGraph } from "../domain/graph-history";
 import { verifySourceFileEvidence } from "../domain/evidence-file";
 import { constructEvidenceRecord } from "../domain/evidence-intake";
@@ -8,7 +9,7 @@ import Database from "better-sqlite3";
 import { hashCanonical, hashEvidencePayload } from "../domain/canonical";
 import { InvestigationSchema, type DecisionReplay, type EvidenceMutation, type Investigation, type InvestigationBranch, type SimulationResult } from "../domain/types";
 import { type GraphState, validateGraphEdit } from "../domain/workbench";
-import { createInvestigationBranch, defaultDecisionAlternatives, evaluateDecisionAlternative, replayDecisionPoint } from "../domain/replay";
+import { createInvestigationBranch, defaultDecisionAlternatives, evaluateDecisionAlternative, replayDecisionPoint, matchesHistoricalReplay } from "../domain/replay";
 import { appendLedgerEvent, readLedger, verifyLedger, type LedgerEvent, type LedgerEventType, type LedgerVerification } from "./ledger";
 import { migrateDatabase } from "./schema";
 import type { PortableInvestigationPackage } from "./package";
@@ -83,7 +84,7 @@ export class InvestigationRepository {
       this.db.prepare(`INSERT INTO investigations(id, title, status, currency, investigation_json, created_at, updated_at, schema_version)
         VALUES (?, ?, ?, ?, ?, ?, ?, 1)`).run(investigation.id, investigation.title, investigation.status, investigation.currency, JSON.stringify(investigation), recordedAt, recordedAt);
       this.replaceChildren(investigation);
-      this.append(investigation.id, "investigation.created", actorId, recordedAt, { investigationId: investigation.id, title: investigation.title, investigationHash: hashCanonical(investigation) });
+      this.append(investigation.id, "investigation.created", actorId, recordedAt, { investigationId: investigation.id, title: investigation.title, investigationHash: hashCanonical(investigation), ...eventBinding(investigation.events) });
       for (const mutation of investigation.evidence.flatMap((record) => record.history)) this.append(investigation.id, "evidence.mutated", actorId, mutation.recordedAt, { evidenceId: mutation.evidenceId, mutation });
     });
     return investigation;
@@ -96,6 +97,7 @@ export class InvestigationRepository {
       if (!this.db.prepare("SELECT 1 FROM investigations WHERE id = ?").get(investigation.id)) throw new Error(`Unknown investigation: ${investigation.id}`);
       if(!this.verifyIntegrity(investigation.id).valid)throw new Error("Investigation integrity failed; mutation refused pending independent review.");
       const previous = this.loadInvestigation(investigation.id);
+      assertEventAppend(previous.events,investigation.events,recordedAt);
       const previousMutationIds = new Set(previous.evidence.flatMap((record) => record.history.map((mutation) => mutation.id)));
       const newMutations = investigation.evidence.flatMap((record) => record.history).filter((mutation) => !previousMutationIds.has(mutation.id));
       const persistedReplays = this.db.prepare("SELECT replay_json AS replayJson FROM decision_replays WHERE investigation_id = ?").all(investigation.id) as Array<Record<string, unknown>>;
@@ -107,7 +109,7 @@ export class InvestigationRepository {
       }
       this.db.prepare(`UPDATE investigations SET title = ?, status = ?, currency = ?, investigation_json = ?, updated_at = ? WHERE id = ?`).run(investigation.title, investigation.status, investigation.currency, JSON.stringify(investigation), recordedAt, investigation.id);
       this.replaceChildren(investigation);
-      this.append(investigation.id, "investigation.saved", actorId, recordedAt, { investigationHash: hashCanonical(investigation) });
+      this.append(investigation.id, "investigation.saved", actorId, recordedAt, { investigationHash: hashCanonical(investigation), ...eventBinding(investigation.events) });
       for (const mutation of newMutations) this.append(investigation.id, "evidence.mutated", actorId, mutation.recordedAt, { evidenceId: mutation.evidenceId, mutation });
     });
     return investigation;
@@ -290,7 +292,7 @@ export class InvestigationRepository {
 
   saveExportManifest(investigationId: string, manifest: { manifestId: string; manifestHash: string; sectionHashes: Record<string, string>; auditEventCount: number; auditHeadHash: string | null; scientificLimitationsHash: string }, createdAt = this.now()): void {
     this.requireInvestigation(investigationId);
-    this.db.prepare(`INSERT OR REPLACE INTO export_manifests(manifest_id, investigation_id, package_version, manifest_hash, manifest_json, created_at) VALUES (?, ?, ?, ?, ?, ?)`).run(manifest.manifestId, investigationId, "1.0", manifest.manifestHash, JSON.stringify(manifest), createdAt);
+    this.db.prepare(`INSERT OR REPLACE INTO export_manifests(manifest_id, investigation_id, package_version, manifest_hash, manifest_json, created_at) VALUES (?, ?, ?, ?, ?, ?)`).run(manifest.manifestId, investigationId, "1.1", manifest.manifestHash, JSON.stringify(manifest), createdAt);
   }
 
   importPortablePackage(input: PortableInvestigationPackage, actorId = "package-import"): Investigation {
@@ -339,7 +341,17 @@ export class InvestigationRepository {
     let hasStateBinding=false;
     try{
       const current=this.loadInvestigation(investigationId);
-      const latest=readLedger(this.db,investigationId).filter((entry)=>["investigation.created","investigation.saved"].includes(entry.eventType)&&typeof (entry.payload as {investigationHash?:unknown})?.investigationHash==="string").at(-1);
+      const ledgerEntries=readLedger(this.db,investigationId);
+      const stateEntries=ledgerEntries.filter((entry)=>["investigation.created","investigation.saved"].includes(entry.eventType)&&typeof (entry.payload as {investigationHash?:unknown})?.investigationHash==="string");
+      const latest=stateEntries.at(-1);
+      issues.push(...eventCustodyIssues(current.events,stateEntries));
+      const replays=this.listReplays(investigationId);
+      const replayBindings=ledgerEntries.filter(entry=>entry.eventType==="decision.replayed").map(entry=>hashCanonical(entry.payload)).sort();
+      if(hashCanonical(replayBindings)!==hashCanonical(replays.map(replay=>hashCanonical(replay)).sort()))issues.push("Persisted replay index differs from ledger-bound replay records.");
+      for(const replay of replays){
+        const expected=replayDecisionPoint(this.investigationForDecision(investigationId,replay.decisionPoint.id),replay.decisionPoint.id);
+        if(!matchesHistoricalReplay(replay,expected))issues.push("Persisted replay event custody or canonical snapshot mismatch; legacy replay is unsupported.");
+      }
       hasStateBinding=Boolean(latest);
       if(latest&&(latest.payload as {investigationHash:string}).investigationHash!==hashCanonical(current))issues.push("Investigation does not match the latest ledger-bound canonical state.");
       for(const record of current.evidence){if(hashEvidencePayload(record.payload)!==record.integrityHash||hashEvidencePayload(record.originalPayload)!==record.originalIntegrityHash)issues.push(`Evidence payload hash mismatch: ${record.id}.`);if(!verifySourceFileEvidence(record))issues.push(`Evidence file byte proof mismatch: ${record.id}.`);}

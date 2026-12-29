@@ -79,12 +79,18 @@ export class SecurityStore {
   authorizedInvestigationIds(userId: string): string[] { return (this.db.prepare("SELECT investigation_id AS id FROM investigation_members WHERE user_id = ?").all(userId) as Array<Record<string, unknown>>).map((row) => text(row.id)); }
 
   rateLimit(key: string, maxAttempts = 5, windowMinutes = 15): { allowed: boolean; retryAfterSeconds: number } {
-    const now = Date.parse(this.now()); const row = this.db.prepare("SELECT * FROM login_rate_limits WHERE rate_key = ?").get(key) as Record<string, unknown> | undefined;
-    if (!row || now - Date.parse(text(row.window_started_at)) > windowMinutes * 60_000) { this.db.prepare("INSERT OR REPLACE INTO login_rate_limits(rate_key, attempt_count, window_started_at, blocked_until) VALUES (?, 1, ?, NULL)").run(key, this.now()); return { allowed: true, retryAfterSeconds: 0 }; }
-    if (row.blocked_until && Date.parse(text(row.blocked_until)) > now) return { allowed: false, retryAfterSeconds: Math.ceil((Date.parse(text(row.blocked_until)) - now) / 1000) };
-    const count = Number(row.attempt_count) + 1; const blockedUntil = count > maxAttempts ? new Date(now + windowMinutes * 60_000).toISOString() : null;
-    this.db.prepare("UPDATE login_rate_limits SET attempt_count = ?, blocked_until = ? WHERE rate_key = ?").run(count, blockedUntil, key);
-    return blockedUntil ? { allowed: false, retryAfterSeconds: windowMinutes * 60 } : { allowed: true, retryAfterSeconds: 0 };
+    return this.db.transaction(() => {
+      const current=this.now(), now=Date.parse(current), windowMs=windowMinutes*60_000;
+      const row=this.db.prepare("SELECT * FROM login_rate_limits WHERE rate_key = ?").get(key) as Record<string,unknown>|undefined;
+      if(row?.blocked_until&&Date.parse(text(row.blocked_until))>now)return {allowed:false,retryAfterSeconds:Math.ceil((Date.parse(text(row.blocked_until))-now)/1000)};
+      if(!row||now-Date.parse(text(row.window_started_at))>=windowMs) {
+        this.db.prepare("INSERT OR REPLACE INTO login_rate_limits(rate_key, attempt_count, window_started_at, blocked_until) VALUES (?, 1, ?, NULL)").run(key,current);
+        return {allowed:true,retryAfterSeconds:0};
+      }
+      const count=Number(row.attempt_count)+1,blockedUntil=count>maxAttempts?new Date(now+windowMs).toISOString():null;
+      this.db.prepare("UPDATE login_rate_limits SET attempt_count = ?, blocked_until = ? WHERE rate_key = ?").run(count,blockedUntil,key);
+      return blockedUntil?{allowed:false,retryAfterSeconds:windowMinutes*60}:{allowed:true,retryAfterSeconds:0};
+    }).immediate();
   }
   resetRateLimit(key: string): void { this.db.prepare("DELETE FROM login_rate_limits WHERE rate_key = ?").run(key); }
 

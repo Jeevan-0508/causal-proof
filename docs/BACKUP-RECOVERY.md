@@ -7,6 +7,8 @@ The existing version 1 format remains readable for deliberate recovery, but
 its historical metadata was not authenticated; the restored database's actual
 schema must still match. No default passphrase exists.
 
+Whole-workspace creation and restore are administrator-only, regardless of case membership. Case-scoped export is a separate permission. Existing backups may contain legacy event-custody records that cannot pass the new integrity contract. Preserve original bytes and anchors; see [safe legacy upgrade](INVESTIGATION-INTEGRITY-HARDENING.md).
+
 ## Procedure
 
 1. Restrict the service to its private loopback operator. Use an administrator
