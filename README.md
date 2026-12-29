@@ -4,7 +4,26 @@
 
 CAUSAL//PROOF is an open-source, evidence-constrained investigation workspace for enterprise fraud, operational risk, and AI governance. The working demonstration is a completely synthetic logistics-fraud incident with three accounts, delayed monitoring, missing context, contradictory evidence, competing explanations, and a deterministic counterfactual lab.
 
-## Phase 5–7 capabilities
+## Current private local candidate
+
+The authenticated full-stack workspace supports fresh independent cases, real
+human-submitted source statements and bounded UTF-8 source files (exact original
+byte hash), case-specific hypothesis graphs, historical graph and knowledge
+cutoffs, deterministic copilot/replay, signed checkpoint and independently
+verified portable evidence packages, protected recovery, and opt-in locally
+tested OIDC and managed Transit signing. The included demonstration remains
+synthetic; the full-stack service is private and is not GitHub Pages.
+
+Start with [private local deployment](docs/PRIVATE-LOCAL-DEPLOYMENT.md).
+For the current end-to-end file custody workflow, install and validation
+checklist, see [Phase 16](docs/PHASE-16-FILE-CUSTODY-AND-FINAL-ACCEPTANCE.md).
+The [final local technical candidate](docs/FINAL-LOCAL-TECHNICAL-CANDIDATE.md) records the complete measured clean-room, native browser, genuine local-provider, and model evaluation evidence.
+For exact local model test results, including unsuccessful runs, see
+[local model validation](docs/LOCAL-MODEL-VALIDATION.md). These are technical
+preview results, not enterprise certification, independent causal proof or
+a real-user adoption claim.
+
+## Core capabilities
 
 - Incident reconstruction that sorts by event time while retaining ingestion time and timestamp conflicts.
 - Constrained JSON/CSV event import with byte, row, header, and Zod validation.
@@ -102,8 +121,8 @@ causal certainty.
 ## Run locally
 
 ```bash
-npm install
-npm run dev
+npm ci
+npm run dev -- --hostname 127.0.0.1
 ```
 
 Open `http://localhost:3000`.
@@ -114,7 +133,9 @@ Validation commands:
 npm test
 npm run typecheck
 npm run build
+npm run test:smoke:local
 npm run test:e2e
+npx playwright test -c playwright.import.config.ts
 npm audit
 npm run verify:package -- path/to/exported.causalproof.json
 npm run measure:phase8
@@ -122,6 +143,8 @@ npm run build:showcase
 npm run verify:showcase
 npm run test:e2e:showcase
 ```
+
+Use Node.js 22 (CI) or Node.js 24 (local verification); keep the lockfile. For a fresh real investigation, sign in with a bootstrap-created administrator, choose **Import events into a new investigation**, and select an event JSON/CSV file. From an open case, **Import events** creates another independently identified case. Imports contain only events: no evidence, causal graph, controls, or conclusions are inherited. See [Phase 11 investigation integrity](docs/PHASE-11-INVESTIGATION-INTEGRITY.md) for a sample, exact limitations, validation and roadmap. To retain a bounded human-submitted source statement, see [Phase 12 evidence intake](docs/PHASE-12-EVIDENCE-INTAKE.md). For case-specific graph authoring and strict historical graph selection, see [Phase 13 workbench](docs/PHASE-13-HISTORICAL-GRAPH-WORKBENCH.md). For deterministic package verification, signed checkpoint prefix verification and optional local synthetic model tests, see [Phase 14](docs/PHASE-14-INTEGRITY-AND-MODEL-VALIDATION.md). For the private production-style local launcher, safe configuration, and recovery runbook, see [private local deployment](docs/PRIVATE-LOCAL-DEPLOYMENT.md). The optional genuinely tested local identity and managed checkpoint-signing integrations are documented in [Phase 15 private security](docs/PHASE-15-PRIVATE-SECURITY-AND-RECOVERY.md).
 
 The first Playwright run may require `npx playwright install chromium`. For a normal local run, set `CAUSAL_PROOF_BOOTSTRAP_TOKEN`, start the app, and use the bootstrap form to create the first administrator. There is no default administrator password.
 
@@ -138,7 +161,7 @@ CAUSAL_PROOF_RESTORE_PATH=<clean restore target>
 
 ## Scientific boundaries
 
-This project does not turn confidence into proof. Observational evidence cannot establish causation by itself. The synthetic investigation therefore reports hypotheses as plausible or unidentifiable and shows warnings for missing evidence, contradictions, confounding, and unresolved identification assumptions. The engine reserves `established` for interventional evidence without active contradiction; the demo contains no established causal claim.
+This project does not turn confidence into proof. Observational evidence cannot establish causation by itself. The synthetic investigation therefore reports hypotheses as plausible or unidentifiable and shows warnings for missing evidence, contradictions, confounding, and unresolved identification assumptions. The engine reserves `established` as an analyst-declared interventional model status under active intervention/support, no known confounder or active contradiction and no missing evidence; it does not independently validate causal identification; the demo contains no established causal claim.
 
 Simulation ranges are explicit analyst-declared sensitivity ranges, not empirical confidence intervals or fitted probability distributions. A seeded replay is reproducible, not true. “Modelled exposure difference” is not proven prevented loss. Decision replay intentionally excludes later evidence and outcomes; alternative branches are counterfactual simulations, not historical facts.
 
@@ -152,13 +175,13 @@ Optional LLM mode is disabled by default. A future configured provider must rece
 
 ## Phase 8 trust boundary
 
-JSON/PDF reports are generated by the authenticated server from persisted records and an explicit historical knowledge cutoff. Report hashes make stable canonical content comparable; generation metadata is volatile. The portable verifier reports structural validity, semantic consistency, and optional trusted-checkpoint status separately. A consistent package, signed checkpoint, or copilot citation does not establish authenticity, source truth, legal admissibility, or causal certainty. Review assignments are append-only and can be filtered without rewriting historical reviews. See [docs/SERVER-AUTHORITATIVE-REPORTS.md](docs/SERVER-AUTHORITATIVE-REPORTS.md), [docs/HISTORICAL-REPORT-CUTOFFS.md](docs/HISTORICAL-REPORT-CUTOFFS.md), and [docs/PORTABLE-VERIFICATION.md](docs/PORTABLE-VERIFICATION.md).
+JSON/PDF reports are generated by the authenticated server from persisted records, using current generation-time scope or an explicit historical decision cutoff. Report hashes compare canonical content under its recorded scope; a different current cutoff may legitimately produce a different report. The portable verifier reports structural validity, semantic consistency, and optional trusted-checkpoint status separately. A consistent package, signed checkpoint, or copilot citation does not establish authenticity, source truth, legal admissibility, or causal certainty. Review assignments are append-only and can be filtered without rewriting historical reviews. See [docs/SERVER-AUTHORITATIVE-REPORTS.md](docs/SERVER-AUTHORITATIVE-REPORTS.md), [docs/HISTORICAL-REPORT-CUTOFFS.md](docs/HISTORICAL-REPORT-CUTOFFS.md), and [docs/PORTABLE-VERIFICATION.md](docs/PORTABLE-VERIFICATION.md).
 
 ## Security, integrity, and threat boundaries
 
-The application uses synthetic records only and includes no credentials or proprietary datasets. The local ledger detects modified payloads, broken links, reordered rows, duplicate identities, and missing rows when the local count/head anchor or package manifest disagrees. Phase 5 adds signed checkpoints in a separately configured filesystem anchor, but this does not provide trusted time or legal chain of custody. A valid Ed25519 signature establishes integrity relative to a trusted public key; it does not establish that evidence is truthful.
+The repository bundles only synthetic records and no credentials or proprietary datasets. Ordinary private cases can be created by an authorized operator; handling real data requires separate governance and security review. The local ledger detects modified payloads, broken links, reordered rows, duplicate identities, and missing rows when the local count/head anchor or package manifest disagrees. Phase 5 adds signed checkpoints in a separately configured filesystem anchor, but this does not provide trusted time or legal chain of custody. A valid Ed25519 signature establishes integrity relative to a trusted public key; it does not establish that evidence is truthful.
 
-The default app is local-first. It now has authentication and authorization, but no SSO/MFA, production multi-tenant hardening, KMS/HSM integration, secure physical erasure, SOC 2/ISO claim, regulatory compliance claim, or forensic admissibility claim. Keep database, key, and anchor permissions restricted; back up and test recovery; and quarantine failed package or anchor verification. See [docs/PHASE-5-THREAT-MODEL.md](docs/PHASE-5-THREAT-MODEL.md), [docs/AUTHORIZATION-MODEL.md](docs/AUTHORIZATION-MODEL.md), [docs/EXTERNAL-ANCHORING.md](docs/EXTERNAL-ANCHORING.md), and [docs/BACKUP-RECOVERY.md](docs/BACKUP-RECOVERY.md).
+The default app is local-first, with authentication and case authorization, protected recovery and optional locally demonstrated Keycloak bearer-to-short-session and OpenBao software signing paths. These do not provide full production SSO/MFA, instantaneous upstream revocation, hardware-backed HSM custody, production multi-tenant hardening, secure physical erasure, SOC 2/ISO assurance, regulatory compliance or forensic admissibility. Keep database, key, and anchor permissions restricted; back up and test recovery; and quarantine failed package or anchor verification. See [docs/PHASE-5-THREAT-MODEL.md](docs/PHASE-5-THREAT-MODEL.md), [docs/AUTHORIZATION-MODEL.md](docs/AUTHORIZATION-MODEL.md), [docs/EXTERNAL-ANCHORING.md](docs/EXTERNAL-ANCHORING.md), and [docs/BACKUP-RECOVERY.md](docs/BACKUP-RECOVERY.md).
 
 ## Reproducible example
 
@@ -166,15 +189,26 @@ The fixture in `lib/domain/demo.ts` contains a synthetic €240,000 transaction 
 
 ## CI and publication
 
-GitHub Actions configuration is in `.github/workflows/ci.yml`. It runs install, unit/integration tests, typecheck, production build, full-app and showcase Playwright E2E, static artifact verification, `npm audit`, a recognized secret scanner, and a repository hygiene scan. `.github/workflows/pages.yml` is a manual-only GitHub Pages workflow; it is prepared but must not be dispatched without explicit publication approval. The full-stack investigator remains private and requires a Node-capable environment; the Pages artifact contains only the separate synthetic showcase.
+GitHub Actions configuration is in `.github/workflows/ci.yml`. It runs install, unit/integration tests, typecheck, production build and isolated loopback smoke, full-app and showcase Playwright E2E, static artifact verification, `npm audit`, a recognized secret scanner, and a repository hygiene scan. `.github/workflows/pages.yml` is a manual-only GitHub Pages workflow; it is prepared but must not be dispatched without explicit publication approval. The full-stack investigator remains private and requires a Node-capable environment; the Pages artifact contains only the separate synthetic showcase.
 
 The intended public destination is [Jeevan-0508/causal-proof](https://github.com/Jeevan-0508/causal-proof). Publication details and the safety gates are documented in [docs/GITHUB-PUBLICATION.md](docs/GITHUB-PUBLICATION.md).
 
 ## Roadmap
 
-1. Phase 9: public static showcase and artifact boundary hardening.
-2. Phase 10: approved publication, live verification, rollback rehearsal, and release operations.
-3. Future: SSO/MFA, managed KMS/HSM, independent remote timestamping, and hardened multi-user deployment boundaries.
+The original phases built the static showcase, authenticated private
+workbench and reproducible local ledger. The current local technical milestones
+add independent case creation (11), server-attributed evidence intake (12),
+case-specific graphs and historical scope (13), hardened portable verification
+and measured local model experiments (14), private security and recovery with
+genuine local provider proofs (15), and exact bounded file-byte custody plus
+clean-room deployment acceptance (16).
+
+Next **external** acceptance gates are consenting investigator pilots,
+independently administered enterprise IdP/MFA and HSM/KMS, independently
+protected durable anchors/storage and privacy/retention policies, third-party
+security assessment, broader independent model and human-ground-truth
+evaluation, and operational scale/support. No local synthetic test can replace
+these gates. Source publication does not deploy the private service.
 
 ## License
 

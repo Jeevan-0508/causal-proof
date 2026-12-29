@@ -1,5 +1,7 @@
 # Phase 10 — release candidate record
 
+Historical baseline: this records the earlier Phase 10 static showcase candidate, not the current private full-stack candidate. See [Phase 16](PHASE-16-FILE-CUSTODY-AND-FINAL-ACCEPTANCE.md).
+
 Status: prepared, not published
 Release type: static GitHub Pages showcase only
 Full-stack application: private/local-first and not included

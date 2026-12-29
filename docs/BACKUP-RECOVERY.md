@@ -1,18 +1,58 @@
 # Backup and recovery
 
-Encrypted backup format `causal-proof-encrypted-backup` version 1 contains no plaintext database bytes. It uses AES-256-GCM with a random salt/IV and scrypt-derived key. The passphrase is supplied by the operator and is never persisted.
+New backups use version 2 of `causal-proof-encrypted-backup`: AES-256-GCM,
+random salt/IV, scrypt-derived encryption key and authenticated metadata
+(format, version, algorithm, KDF, schema version, creation time, salt, IV).
+The existing version 1 format remains readable for deliberate recovery, but
+its historical metadata was not authenticated; the restored database's actual
+schema must still match. No default passphrase exists.
 
 ## Procedure
 
-1. Stop or quiesce writes before backup; the implementation checkpoints SQLite WAL state before reading the database bytes.
-2. Use the security dashboard or `/api/security/backup` with a passphrase of at least 16 characters.
-3. Store the encrypted JSON separately from the live database and key directory.
-4. Restore only to a clean target using `restoreEncryptedBackup` or `CAUSAL_PROOF_RESTORE_PATH`.
-5. The restore validates schema compatibility, writes a temporary file, atomically renames it, and verifies every recovered investigation ledger.
-6. Restart the application and independently verify any configured anchor.
+1. Restrict the service to its private loopback operator. Use an administrator
+   and a unique passphrase of 16–1024 characters. The backup covers **all cases,
+   identity records and security metadata in this workspace**, not one case.
+2. Open **Security workspace → Create encrypted backup**. Backup creation is
+   an authenticated, CSRF-protected POST to `/api/security/backup` with
+   `{"action":"create","passphrase":"<operator secret>"}`. Do not send a
+   secret in a URL/header/log. The response is no-store. Never paste the
+   passphrase into a shell history or documentation.
+3. SQLite's online backup API reads a consistent snapshot, including the
+   committed WAL state. A private temporary copy is checked for structural
+   SQLite and case integrity before encryption. Store the encrypted JSON
+   separately from live storage. Current bounded pilot supports snapshots up
+   to 12,000,000 bytes; larger data needs a separately designed strategy.
+4. Configure `CAUSAL_PROOF_RESTORE_PATH` as a clean separate private target
+   (not the active DB or a path inside its directory). Submit an authenticated
+   CSRF-protected POST with `{"action":"restore","backup":<encrypted JSON>,"passphrase":"<operator secret>"}`.
+   No restore is automatic.
+5. The restore decrypts into a private, same-filesystem temporary directory,
+   verifies actual SQLite physical/foreign-key consistency, schema, canonical
+   case/ledger integrity and migration state, revokes all restored sessions,
+   completes the WAL checkpoint, fsyncs the candidate file and exclusively
+   publishes the complete candidate using a no-replace hard link. Existing
+   targets (including a concurrent writer's target) are never overwritten or
+   removed. A filesystem without the required exclusive link operation fails
+   closed; no unsafe rename fallback.
+6. Active DB remains unchanged. Do not automatically point the running service
+   at restored data. Have an operator review account/role state (backups can
+   predate revocations), verify independently retained anchors and key
+   applicability, explicitly select the restored database and restart. Users
+   must authenticate again. Keys in the local file or managed provider are
+   not included in the DB backup; separately protected key and recovery
+   procedures are required.
 
-Wrong passphrases, corrupted authentication tags, malformed formats, existing targets, and post-restore ledger failures are rejected. The route refuses to overwrite the active database. A failed restore removes its temporary target; operators should still inspect the filesystem and backups after interruption.
+Wrong passphrase, altered v2 metadata/tag/ciphertext, malformed formats, existing
+targets, invalid database state and post-restore consistency failures are
+rejected. Private temporary plaintext is removed in normal cleanup; this is
+**not** a secure erasure or crash/power-loss guarantee. On Windows, the operator
+must configure private ACLs; POSIX modes are not a Windows access-control proof.
 
 ## Limitations
 
-Backup encryption does not solve passphrase loss, key compromise, database tampering before backup, secure deletion, or retention obligations. WAL and backup copies must be included in the operator's retention and access-control policy. The implementation does not claim encrypted off-site storage or managed key escrow.
+This is bounded local recovery, not an enterprise backup service, rollback-proof
+hardware or independently managed disaster recovery. In particular a historical
+encrypted database may still contain previous passwords, memberships and key
+metadata; external trust and operator review are required before promotion.
+Backup encryption does not solve key compromise, passphrase loss, tampering
+before backup, secure deletion, data-retention obligations, or off-site storage.

@@ -24,7 +24,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const rate = auth.security.rateLimit(`copilot:${auth.user.id}:${id}`, 30, 15); if (!rate.allowed) return NextResponse.json({ error: "Copilot request rate limit reached.", retryAfterSeconds: rate.retryAfterSeconds }, { status: 429, headers: { "retry-after": String(rate.retryAfterSeconds) } });
     const parsed = AnswerRequestSchema.safeParse(await request.json()); if (!parsed.success) return NextResponse.json({ error: "Invalid copilot request." }, { status: 400 });
     if (parsed.data.mode !== "deterministic") return NextResponse.json({ error: "Optional LLM mode is disabled in this deployment. Configure an approved provider and explicit operator consent before enabling it." }, { status: 503 });
-    const investigation = repo.loadInvestigation(id); const replay = parsed.data.decisionPointId ? replayDecisionPoint(investigation, parsed.data.decisionPointId) : undefined;
+    const investigation = parsed.data.decisionPointId ? repo.investigationForDecision(id,parsed.data.decisionPointId) : repo.loadInvestigation(id); const replay = parsed.data.decisionPointId ? replayDecisionPoint(investigation, parsed.data.decisionPointId) : undefined;
     const answer = generateDeterministicAnswer({ investigation, question: parsed.data.question, replay });
     repo.persistCopilotRun(answer, auth.user.id); auth.security.appendSecurity("copilot.answer.created", auth.user.id, id, { runId: answer.runId, mode: answer.mode, inputHash: answer.inputHash, replayHash: answer.replayHash });
     return NextResponse.json({ answer, reviews: repo.listCopilotReviews(id) }, { status: 201 });

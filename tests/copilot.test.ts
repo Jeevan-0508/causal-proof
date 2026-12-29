@@ -55,6 +55,6 @@ describe("evidence-grounded investigator copilot", () => {
   });
 
   it("reports synthetic evaluation denominators without inventing human agreement", () => {
-    const result = evaluateSyntheticDataset(); expect(result.datasetSize).toBe(4); expect(result.citationValidity.rate).toBe(1); expect(result.unsupportedClaimRate.rate).toBe(0); expect(result.hindsightLeakage.rate).toBe(0); expect(result.deterministicReproducibility.rate).toBe(1); expect(result.humanReviewAgreement.rate).toBeNull(); expect(result.humanReviewAgreement.denominator).toBe(0);
+    const result = evaluateSyntheticDataset(); expect(result.datasetSize).toBe(4); expect(result.expectedEvidenceCoverage).toEqual({numerator:7, denominator:9, rate:7/9}); expect(result.citationValidity.rate).toBe(1); expect(result.unsupportedClaimRate.rate).toBe(0); expect(result.hindsightLeakage.rate).toBe(0); expect(result.deterministicReproducibility.rate).toBe(1); expect(result.humanReviewAgreement.rate).toBeNull(); expect(result.humanReviewAgreement.denominator).toBe(0);
   });
 });

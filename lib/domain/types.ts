@@ -113,7 +113,7 @@ export const ControlSchema = z.object({
 export type Control = z.infer<typeof ControlSchema>;
 
 export const InvestigationSchema = z.object({
-  id: z.string(),
+  id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/, "Unsafe investigation identity."),
   title: z.string(),
   status: z.enum(["open", "review", "closed"]),
   currency: z.literal("EUR"),

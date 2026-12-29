@@ -57,3 +57,12 @@ export function parseEventImport(text: string, format: "json" | "csv", options: 
   });
   return validateImportedEvents(records, limits.maxRecords);
 }
+
+/** Event import is case creation, never a clone of the active investigation. */
+export function createImportedInvestigation(events: IncidentEvent[]): import("./types").Investigation {
+  const validated = validateImportedEvents(events);
+  if (!validated.length) throw new Error("Import requires at least one event.");
+  if (new Set(validated.map((event) => event.id)).size !== validated.length) throw new Error("Duplicate event identity detected.");
+  const id = `INV-IMPORT-${globalThis.crypto.randomUUID()}`;
+  return { id, title: `Imported events · ${id.slice(-8)}`, status: "open", currency: "EUR", events: validated, evidence: [], causalNodes: [], causalEdges: [], controls: [] };
+}

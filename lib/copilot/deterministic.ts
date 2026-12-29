@@ -59,7 +59,7 @@ export function generateDeterministicAnswer(options: DeterministicAnswerOptions)
   const { investigation, question } = options;
   const replay = options.replay;
   const replaySnapshot = replay ? snapshotAtDecision(investigation, replay) : undefined;
-  const replayGraphHash = replaySnapshot && replay ? hashCanonical({ causalNodes: replaySnapshot.causalNodes, causalEdges: replaySnapshot.causalEdges.map((edge) => ({ ...edge, supportingEvidenceIds: edge.supportingEvidenceIds.filter((id) => replay.knownEvidenceIds.includes(id)), contradictingEvidenceIds: edge.contradictingEvidenceIds.filter((id) => replay.knownEvidenceIds.includes(id)) })), controls: replaySnapshot.controls }) : null;
+  const replayGraphHash = replaySnapshot && replay ? hashCanonical({ causalNodes: replaySnapshot.causalNodes, causalEdges: replaySnapshot.causalEdges.map((edge) => ({ ...edge, supportingEvidenceIds: edge.supportingEvidenceIds.filter((id) => replay.knownEvidenceIds.includes(id)), contradictingEvidenceIds: edge.contradictingEvidenceIds.filter((id) => replay.knownEvidenceIds.includes(id)), interventionEvidenceIds: edge.interventionEvidenceIds.filter((id)=>replay.knownEvidenceIds.includes(id)) })), controls: replaySnapshot.controls }) : null;
   const historicalGraphChanged = Boolean(replay && replayGraphHash !== replay.graphVersionHash);
   const scoped = replaySnapshot ? { ...replaySnapshot, causalEdges: historicalGraphChanged ? [] : replaySnapshot.causalEdges, controls: historicalGraphChanged ? [] : replaySnapshot.controls } : investigation;
   const records = scoped.evidence;

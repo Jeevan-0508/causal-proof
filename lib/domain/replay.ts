@@ -12,7 +12,7 @@ import type {
   InvestigationBranch,
 } from "./types";
 
-const knowledgeTime = (event: Investigation["events"][number]) => event.knowledgeAt ?? event.detectedAt ?? event.ingestedAt;
+import { eventKnowledgeTime as knowledgeTime } from "./knowledge";
 
 export function getDecisionPoints(investigation: Investigation): DecisionPoint[] {
   return investigation.events
@@ -34,7 +34,7 @@ export function replayDecisionPoint(investigation: Investigation, decisionPointI
   const historicalEvidence = reconstructEvidenceAt(investigation, knowledgeTime(decisionEvent));
   const knownEvidenceIds = historicalEvidence.map((record) => record.id);
   const knownEvidenceSet = new Set(knownEvidenceIds);
-  const priorDecisionIds = getDecisionPoints(investigation).filter((point) => point.id !== decisionPointId && Date.parse(point.decidedAt) < cutoff).map((point) => point.id);
+  const priorDecisionIds = getDecisionPoints(investigation).filter((point) => point.id !== decisionPointId && knownEventSet.has(point.eventId) && Date.parse(point.decidedAt) < cutoff).map((point) => point.id);
   const generatedAlertIds = investigation.events.filter((event) => event.kind === "alert" && knownEventSet.has(event.id)).map((event) => event.id);
   const applicableControlIds = investigation.controls.filter((control) => control.targetsHypothesisIds.some((hypothesisId) => {
     const hypothesis = investigation.causalEdges.find((edge) => edge.id === hypothesisId);
@@ -42,7 +42,7 @@ export function replayDecisionPoint(investigation: Investigation, decisionPointI
   })).map((control) => control.id);
   const hindsightExcludedEventIds = investigation.events.filter((event) => !knownEventSet.has(event.id)).map((event) => event.id);
   const hindsightExcludedEvidenceIds = investigation.evidence.filter((record) => !knownEvidenceSet.has(record.id)).map((record) => record.id);
-  const graphVersionHash = hashCanonical({ causalNodes: investigation.causalNodes, causalEdges: investigation.causalEdges.map((edge) => ({ ...edge, supportingEvidenceIds: edge.supportingEvidenceIds.filter((id) => knownEvidenceSet.has(id)), contradictingEvidenceIds: edge.contradictingEvidenceIds.filter((id) => knownEvidenceSet.has(id)) })), controls: investigation.controls });
+  const graphVersionHash = hashCanonical({ causalNodes: investigation.causalNodes, causalEdges: investigation.causalEdges.map((edge) => ({ ...edge, supportingEvidenceIds: edge.supportingEvidenceIds.filter((id) => knownEvidenceSet.has(id)), contradictingEvidenceIds: edge.contradictingEvidenceIds.filter((id) => knownEvidenceSet.has(id)), interventionEvidenceIds: edge.interventionEvidenceIds.filter((id)=>knownEvidenceSet.has(id)) })), controls: investigation.controls });
   const controlConfigurationHash = hashCanonical(investigation.controls.filter((control) => applicableControlIds.includes(control.id)));
   const snapshotHash = hashCanonical({ knownEventIds, historicalEvidence, graphVersionHash, controlConfigurationHash });
   const unresolvedEvidenceIds = [...new Set([
@@ -72,6 +72,7 @@ export function snapshotAtDecision(investigation: Investigation, replay: Decisio
       ...edge,
       supportingEvidenceIds: edge.supportingEvidenceIds.filter((id) => evidenceSet.has(id)),
       contradictingEvidenceIds: edge.contradictingEvidenceIds.filter((id) => evidenceSet.has(id)),
+      interventionEvidenceIds:edge.interventionEvidenceIds.filter((id)=>evidenceSet.has(id)),
     })),
   };
 }

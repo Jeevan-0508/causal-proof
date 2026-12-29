@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
+import { hashCanonical } from "@/lib/domain/canonical";
 import { changeEvidenceStatus } from "@/lib/domain/kernel";
-import { GraphStateSchema } from "@/lib/domain/workbench";
+import { GraphStateSchema, graphState } from "@/lib/domain/workbench";
 import { openInvestigationRepository } from "@/lib/persistence/sqlite";
 import { AuthError, closeAuth, enforceRequestSize, requireAuth, requireCsrf, requirePermission } from "@/lib/security/auth";
 
@@ -19,9 +20,11 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const { id } = await context.params; const repo = openInvestigationRepository(); let auth = null;
   try {
     enforceRequestSize(request); auth = requireAuth(request); requireCsrf(request, auth); requirePermission(auth, "investigation.write", id);
-    const body = await request.json(); const latest = repo.listGraphVersions(id).at(-1); if (body?.expectedVersion !== null && body?.expectedVersion !== undefined && Number(body.expectedVersion) !== latest?.version) throw new Error("Stale graph revision; reload the investigation before editing."); if (body?.expectedGraphHash !== null && body?.expectedGraphHash !== undefined && String(body.expectedGraphHash) !== latest?.graphHash) throw new Error("Graph parent hash mismatch; reload the investigation before editing."); const parsed = GraphStateSchema.safeParse(body?.graph);
-    if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Invalid graph revision.");
-    const investigation = repo.saveGraphRevision(id, parsed.data, auth.user.id, String(body?.note ?? "Graph studio revision"));
+    const body = await request.json();
+    if(!Number.isInteger(body?.expectedVersion)||body.expectedVersion<1||typeof body.expectedGraphHash!=="string"||!/^sha256:[a-f0-9]{64}$/.test(body.expectedGraphHash))throw new Error("A valid explicit graph parent version and hash are required.");
+    const parsed=GraphStateSchema.safeParse(body?.graph);
+    if(!parsed.success)throw new Error(parsed.error.issues[0]?.message??"Invalid graph revision.");
+    const investigation=repo.saveGraphRevision(id,parsed.data,auth.user.id,String(body?.note??"Graph studio revision"),{version:body.expectedVersion,graphHash:body.expectedGraphHash});
     return NextResponse.json({ investigation, graphVersions: repo.listGraphVersions(id), integrity: repo.verifyIntegrity(id) });
   } catch (error) { const status = error instanceof AuthError ? error.status : 400; return NextResponse.json({ error: error instanceof Error ? error.message : "Graph revision rejected." }, { status }); }
   finally { closeAuth(auth); repo.close(); }
@@ -35,6 +38,9 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
     enforceRequestSize(request); auth = requireAuth(request); requireCsrf(request, auth); requirePermission(auth, "investigation.write", id);
     const body = await request.json();
     if (body?.investigation?.id !== id) throw new Error("Investigation ID cannot change during save.");
+    const current=repo.loadInvestigation(id);
+    if(hashCanonical(graphState(body.investigation))!==hashCanonical(graphState(current))) throw new Error("Causal graph changes require an explicit graph revision.");
+    if(hashCanonical(body.investigation.evidence)!==hashCanonical(current.evidence)) throw new Error("Evidence cannot be replaced through a general case save; use evidence intake or a dedicated status mutation.");
     const investigation = repo.saveInvestigation(body.investigation, auth.user.id);
     return NextResponse.json({ investigation, integrity: repo.verifyIntegrity(id) });
   } catch (error) { const status = error instanceof AuthError ? error.status : 400; return NextResponse.json({ error: error instanceof Error ? error.message : "Unable to save investigation." }, { status }); }
