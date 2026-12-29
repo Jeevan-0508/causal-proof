@@ -47,7 +47,7 @@ export async function buildInvestigationPdf(report: InvestigationReport): Promis
   for (const event of report.chronology) draw(`${event.eventTimeLabel} · ${event.kind} · ${event.summary} · ${event.sourceRef}`);
   gap(8);
   draw(`EVIDENCE · ${report.evidence.length} records`, 10, true, rgb(0.25, 0.24, 0.55));
-  for (const evidence of report.evidence) draw(`${evidence.id} · ${evidence.status} · ${evidence.title} · available ${evidence.availableAt}`);
+  for (const evidence of report.evidence) {draw(`${evidence.id} · ${evidence.status} · ${evidence.title} · available ${evidence.availableAt}`); if(evidence.originalPayload.rawByteHash)draw(`Original source file: ${evidence.originalPayload.sourceFileName} · ${evidence.originalPayload.rawByteSize} bytes · ${evidence.originalPayload.rawByteHash}`,8);}
   gap(8);
   draw("CAUSAL HYPOTHESES", 10, true, rgb(0.25, 0.24, 0.55));
   for (const hypothesis of report.causalHypotheses) draw(`${hypothesis.hypothesisId} · ${hypothesis.causalStatus} · support ${hypothesis.activeSupportingEvidenceIds.join(", ") || "none"} · contradiction ${hypothesis.activeContradictingEvidenceIds.join(", ") || "none"}`);

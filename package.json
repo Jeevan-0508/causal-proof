@@ -9,6 +9,7 @@
     "build": "next build",
     "start": "next start",
     "start:local": "node scripts/start-local.mjs",
+    "test:smoke:local": "node scripts/smoke-local.mjs",
     "lint": "node scripts/lint.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

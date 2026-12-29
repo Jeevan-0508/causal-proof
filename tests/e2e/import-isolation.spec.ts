@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { createHash } from "node:crypto";
 
 test("event import creates a fresh persisted case without demo evidence or stale analysis", async ({ page }) => {
   const credentials = {username:"import-admin",displayName:"Import Test Administrator",password:"synthetic-test-password-1234"};
@@ -27,6 +28,19 @@ test("event import creates a fresh persisted case without demo evidence or stale
   await page.getByRole("button",{name:/Operator statement/}).click();
   await expect(page.getByRole("dialog",{name:/Operator statement/})).toBeVisible();
   await expect(page.getByText("Synthetic operator reported unavailable service.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  const sourceBytes=Buffer.from("\uFEFFtime,event\r\n08:00,synthetic outage\r\n","utf8");
+  const sourceHash=`sha256:${createHash("sha256").update(sourceBytes).digest("hex")}`;
+  await page.getByLabel("Evidence title").fill("Original incident file");
+  await page.getByLabel("Source reference").fill("fixture://original-incident-file");
+  await page.getByLabel("Observed at (ISO 8601)").fill("2026-04-08T08:00:00Z");
+  await page.getByLabel("Analyst rationale").fill("Retain original selected bytes.");
+  await page.getByRole("radio",{name:"Retain source file"}).check();
+  await page.getByLabel("Source file").setInputFiles({name:"incident.csv",mimeType:"text/csv",buffer:sourceBytes});
+  await page.getByRole("button",{name:"Record evidence"}).click();
+  await page.getByRole("button",{name:/Original incident file/}).click();
+  await expect(page.getByText(sourceHash,{exact:true})).toBeVisible();
+  await expect(page.getByText("ORIGINAL BYTE PROOF")).toBeVisible();
   await page.keyboard.press("Escape");
   await page.getByRole("button",{name:/Causal hypotheses/}).click();
   await expect(page.getByText("No causal hypotheses have been supplied.")).toBeVisible();

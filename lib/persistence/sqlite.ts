@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { randomUUID } from "node:crypto";
 import { investigationAtDecisionGraph } from "../domain/graph-history";
+import { verifySourceFileEvidence } from "../domain/evidence-file";
 import { constructEvidenceRecord } from "../domain/evidence-intake";
 import path from "node:path";
 import Database from "better-sqlite3";
@@ -45,6 +46,7 @@ function validateInvestigation(investigation: Investigation): Investigation {
   ensureUnique(parsed.data.evidence.flatMap((record) => record.history.map((mutation) => mutation.id)), "evidence mutation");
   for (const record of parsed.data.evidence) {
     if (hashEvidencePayload(record.payload) !== record.integrityHash) throw new Error(`Evidence integrity hash mismatch: ${record.id}.`);
+    if(!verifySourceFileEvidence(record))throw new Error(`Evidence file byte proof mismatch: ${record.id}.`);
     if (hashEvidencePayload(record.originalPayload) !== record.originalIntegrityHash) throw new Error(`Original evidence integrity hash mismatch: ${record.id}.`);
     if (record.history.at(-1)?.nextStatus !== record.status) throw new Error(`Evidence status history does not end at current status: ${record.id}.`);
     if (record.history.some((mutation) => mutation.originalIntegrityHash !== record.originalIntegrityHash)) throw new Error(`Evidence mutation integrity binding mismatch: ${record.id}.`);
@@ -340,7 +342,7 @@ export class InvestigationRepository {
       const latest=readLedger(this.db,investigationId).filter((entry)=>["investigation.created","investigation.saved"].includes(entry.eventType)&&typeof (entry.payload as {investigationHash?:unknown})?.investigationHash==="string").at(-1);
       hasStateBinding=Boolean(latest);
       if(latest&&(latest.payload as {investigationHash:string}).investigationHash!==hashCanonical(current))issues.push("Investigation does not match the latest ledger-bound canonical state.");
-      for(const record of current.evidence)if(hashEvidencePayload(record.payload)!==record.integrityHash||hashEvidencePayload(record.originalPayload)!==record.originalIntegrityHash)issues.push(`Evidence payload hash mismatch: ${record.id}.`);
+      for(const record of current.evidence){if(hashEvidencePayload(record.payload)!==record.integrityHash||hashEvidencePayload(record.originalPayload)!==record.originalIntegrityHash)issues.push(`Evidence payload hash mismatch: ${record.id}.`);if(!verifySourceFileEvidence(record))issues.push(`Evidence file byte proof mismatch: ${record.id}.`);}
       const versions=this.listGraphVersions(investigationId);
       if(versions.some((version,index)=>version.version!==index+1||hashCanonical(version.graph)!==version.graphHash)||versions.at(-1)?.graphHash!==hashCanonical({causalNodes:current.causalNodes,causalEdges:current.causalEdges,controls:current.controls}))issues.push("Graph revision hashes do not match persisted graph state.");
       const recordRows=this.db.prepare("SELECT evidence_id AS id,record_json AS data FROM evidence_records WHERE investigation_id=? ORDER BY evidence_id").all(investigationId) as {id:string;data:string}[];

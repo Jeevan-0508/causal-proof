@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { verifySourceFileEvidence } from "../domain/evidence-file";
 import { hashCanonical, hashEvidencePayload } from "../domain/canonical";
 import { InvestigationSchema, type DecisionReplay, type Investigation, type InvestigationBranch, type SimulationResult } from "../domain/types";
 import { investigationAtDecisionGraph } from "../domain/graph-history";
@@ -143,6 +144,7 @@ export function verifyInvestigationPackage(input: unknown): PortableVerification
   }
   if(investigation){
     for(const record of investigation.evidence){
+      if(!verifySourceFileEvidence(record))fail("EVIDENCE_FILE_PROOF_INVALID",`Source file byte proof differs: ${record.id}.`);
       if(hashEvidencePayload(record.payload)!==record.integrityHash||hashEvidencePayload(record.originalPayload)!==record.originalIntegrityHash)fail("EVIDENCE_HASH_MISMATCH",`Evidence payload hash mismatch: ${record.id}.`);
       if(record.history.length===0||record.history.at(-1)?.nextStatus!==record.status||record.history.some((mutation,index)=>mutation.evidenceId!==record.id||mutation.originalIntegrityHash!==record.originalIntegrityHash||(index===0?(mutation.kind!=="created"||mutation.previousStatus!==null):mutation.previousStatus!==record.history[index-1].nextStatus)))fail("EVIDENCE_HISTORY_INVALID",`Evidence custody history inconsistent: ${record.id}.`);
     }
@@ -227,7 +229,7 @@ export function verifyInvestigationPackage(input: unknown): PortableVerification
     if (manifest.scientificLimitationsHash !== hashCanonical(pack.scientificLimitations)) fail("LIMITATIONS_HASH_MISMATCH", "Scientific limitations hash mismatch.");
   } else fail("MANIFEST_MISSING", "Integrity manifest is missing.");
   const structuralValid = !codes.some((code) => ["PACKAGE_VERSION_UNSUPPORTED", "SECTION_MISSING", "SECTION_MALFORMED", "INVESTIGATION_SCHEMA_INVALID", "SECRET_LIKE_CONTENT"].includes(code));
-  const semanticValid = !codes.some((code) => ["IDENTITY_MISMATCH", "CROSS_REFERENCE_INVALID", "MUTATION_SET_MISMATCH", "MUTATION_ORDER_INVALID", "GRAPH_VERSION_SEQUENCE_INVALID", "GRAPH_VERSION_DUPLICATE", "GRAPH_HASH_MISMATCH", "REPLAY_HASH_MISMATCH", "REPLAY_REFERENCE_INVALID", "HINDSIGHT_BOUNDARY_INVALID", "SIMULATION_INPUT_HASH_MISMATCH", "BRANCH_REPLAY_INVALID", "BRANCH_REFERENCE_INVALID", "COPILOT_IDENTITY_INVALID", "COPILOT_SCHEMA_INVALID", "COPILOT_CITATION_INVALID", "REVIEW_REFERENCE_INVALID","EVIDENCE_HASH_MISMATCH","EVIDENCE_HISTORY_INVALID","STATE_BINDING_MISMATCH","DUPLICATE_IDENTITY","GRAPH_SCHEMA_INVALID","GRAPH_VERSION_ORDER_INVALID","GRAPH_CURRENT_MISMATCH","REPLAY_SCOPE_MISMATCH","BRANCH_RESULT_MISMATCH","SIMULATION_RESULT_MISMATCH"].includes(code));
+  const semanticValid = !codes.some((code) => ["IDENTITY_MISMATCH", "CROSS_REFERENCE_INVALID", "MUTATION_SET_MISMATCH", "MUTATION_ORDER_INVALID", "GRAPH_VERSION_SEQUENCE_INVALID", "GRAPH_VERSION_DUPLICATE", "GRAPH_HASH_MISMATCH", "REPLAY_HASH_MISMATCH", "REPLAY_REFERENCE_INVALID", "HINDSIGHT_BOUNDARY_INVALID", "SIMULATION_INPUT_HASH_MISMATCH", "BRANCH_REPLAY_INVALID", "BRANCH_REFERENCE_INVALID", "COPILOT_IDENTITY_INVALID", "COPILOT_SCHEMA_INVALID", "COPILOT_CITATION_INVALID", "REVIEW_REFERENCE_INVALID","EVIDENCE_HASH_MISMATCH","EVIDENCE_HISTORY_INVALID","STATE_BINDING_MISMATCH","DUPLICATE_IDENTITY","GRAPH_SCHEMA_INVALID","GRAPH_VERSION_ORDER_INVALID","GRAPH_CURRENT_MISMATCH","REPLAY_SCOPE_MISMATCH","BRANCH_RESULT_MISMATCH","SIMULATION_RESULT_MISMATCH","EVIDENCE_FILE_PROOF_INVALID"].includes(code));
   return { valid: issues.length === 0, structuralValid, semanticValid, integrity, issues, codes, trust: "untrusted_self_consistent", authenticity: "not_established" };
   } catch {
     fail("STRUCTURE_INVALID","A nested package record is malformed.");

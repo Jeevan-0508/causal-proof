@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { AuthError, closeAuth, enforceRequestSize, requireAuth, requireCsrf, requirePermission } from "@/lib/security/auth";
 import { openInvestigationRepository } from "@/lib/persistence/sqlite";
+import { previewIntakePayload } from "@/lib/domain/evidence-intake";
 import { assertNoSecrets } from "@/lib/persistence/package";
 
 export const runtime = "nodejs";
@@ -29,6 +30,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     if(auth.user.username==="demo-lead" && process.env.CAUSAL_PROOF_DEMO_MODE==="true") throw new AuthError("The synthetic demo identity cannot add ordinary evidence.",403);
     const draft=await boundedDraft(request);
     assertNoSecrets(draft,"evidence draft");
+    assertNoSecrets(previewIntakePayload(draft),"decoded evidence payload");
     const result=repo.appendEvidenceIntake(id,draft,auth.user.id);
     // Custody ledger entry is in the same SQLite transaction as the record.
     // It is the authoritative attribution; no extra non-transactional audit write is required.

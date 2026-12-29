@@ -22,6 +22,7 @@ jobs:
       - run: npm test
       - run: npm run typecheck
       - run: npm run build
+      - run: npm run test:smoke:local
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
       - run: npx playwright test -c playwright.import.config.ts

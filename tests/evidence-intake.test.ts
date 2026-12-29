@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
@@ -10,6 +11,7 @@ import { openSecurityStore, hashPassword } from "../lib/security/store";
 import { demoInvestigation } from "../lib/domain/demo";
 import { createImportedInvestigation } from "../lib/domain/import";
 import { hashEvidencePayload } from "../lib/domain/canonical";
+import { exportInvestigationPackage,verifyInvestigationPackage } from "../lib/persistence/package";
 import { buildAuthoritativeReport } from "../lib/report/authoritative";
 import { replayDecisionPoint } from "../lib/domain/replay";
 
@@ -105,4 +107,49 @@ test("graph authoring binds case evidence, rejects stale parent and foreign evid
  const persisted=(await saved.json()).investigation;
  expect(persisted.causalEdges[0].supportingEvidenceIds).toEqual([evidenceId]);
  expect((await replaceCase(send({investigation:{...persisted,causalNodes:[],causalEdges:[]}},"PUT"),context(a.id))).status).toBe(400);
+});
+
+test("authentic file intake retains exact original UTF-8 bytes, rejects same-source duplicates and preserves proof in report/package",async()=>{
+ const {a,b,send,context}=await setup();
+ const bytes=Buffer.from("\uFEFFtime,event\r\n08:00,synthetic outage\r\n","utf8");
+ const rawHash=`sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+ const {text,...meta}=draft;
+ const attachment={filename:"outage.csv",mediaType:"text/csv",base64:bytes.toString("base64")};
+ const input={...meta,attachment};
+ expect((await intake(send(input),context(b.id))).status).toBe(403);
+ const result=await intake(send(input),context(a.id));expect(result.status).toBe(201);
+ const record=(await result.json()).investigation.evidence[0];
+ expect(record.originalPayload).toMatchObject({text:bytes.toString("utf8"),rawBytesBase64:attachment.base64,rawByteHash:rawHash,rawByteSize:String(bytes.length),sourceFileName:attachment.filename,sourceMediaType:attachment.mediaType});
+ expect(record.originalIntegrityHash).toBe(hashEvidencePayload(record.originalPayload));
+ expect((await intake(send({...input,attachment:{...attachment,filename:"renamed.csv"}}),context(a.id))).status).toBe(400);
+ const repo=openInvestigationRepository();try{
+  const report=buildAuthoritativeReport(repo,a.id);expect(report.evidence[0].originalPayload.rawByteHash).toBe(rawHash);
+  const pkg=exportInvestigationPackage(repo,a.id);expect(verifyInvestigationPackage(pkg).valid).toBe(true);
+  expect(pkg.investigation.evidence[0].originalPayload.rawBytesBase64).toBe(attachment.base64);
+  // An attacker recomputes canonical evidence and history hashes. Independent
+  // raw-byte proof must still fail, irrespective of the other consistency gates.
+  const forged=structuredClone(pkg);const ev=forged.investigation.evidence[0];
+  ev.originalPayload.rawByteHash="sha256:"+"0".repeat(64);ev.payload={...ev.originalPayload};
+  ev.integrityHash=hashEvidencePayload(ev.payload);ev.originalIntegrityHash=ev.integrityHash;ev.history[0].originalIntegrityHash=ev.integrityHash;
+  expect(verifyInvestigationPackage(forged).codes).toContain("EVIDENCE_FILE_PROOF_INVALID");
+ }finally{repo.close();}
+});
+
+test("rejects malformed, binary, non-UTF8, oversized or mixed file inputs without storing anything",async()=>{
+ const {a,send,context}=await setup();const {text,...meta}=draft;
+ const good={filename:"incident.log",mediaType:"text/plain",base64:Buffer.from("synthetic event\r\n").toString("base64")};
+ const list=[
+  {...meta,attachment:{...good,filename:"../incident.log"}},
+  {...meta,attachment:{...good,filename:"incident.exe"}},
+  {...meta,attachment:{...good,mediaType:"application/json"}},
+  {...meta,attachment:{...good,base64:"/w=="}},
+  {...meta,attachment:{...good,base64:Buffer.from([65,0,66]).toString("base64")}},
+  {...meta,attachment:{...good,base64:"YQ"}},
+  {...meta,attachment:{...good,base64:Buffer.alloc(64*1024+1,65).toString("base64")}},
+  {...meta,attachment:{...good,base64:Buffer.from("secret_key: synthetic invalid test value").toString("base64")}},
+  {...meta,text:"Both modes",attachment:good},
+  {...meta,attachment:{...good,rawByteHash:"sha256:"+"0".repeat(64)}},
+ ];
+ for(const item of list)expect((await intake(send(item),context(a.id))).status).toBe(400);
+ const repo=openInvestigationRepository();try{expect(repo.loadInvestigation(a.id).evidence).toEqual([]);}finally{repo.close();}
 });
