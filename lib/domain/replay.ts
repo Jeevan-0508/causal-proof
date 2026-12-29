@@ -1,4 +1,5 @@
 import { hashCanonical } from "./canonical";
+import { EVENT_CUSTODY_VERSION } from "./event-custody";
 import { historicalMutationIds, reconstructEvidenceAt } from "./historical";
 import { runBaseline, runCounterfactual } from "./kernel";
 import type {
@@ -44,7 +45,8 @@ export function replayDecisionPoint(investigation: Investigation, decisionPointI
   const hindsightExcludedEvidenceIds = investigation.evidence.filter((record) => !knownEvidenceSet.has(record.id)).map((record) => record.id);
   const graphVersionHash = hashCanonical({ causalNodes: investigation.causalNodes, causalEdges: investigation.causalEdges.map((edge) => ({ ...edge, supportingEvidenceIds: edge.supportingEvidenceIds.filter((id) => knownEvidenceSet.has(id)), contradictingEvidenceIds: edge.contradictingEvidenceIds.filter((id) => knownEvidenceSet.has(id)), interventionEvidenceIds: edge.interventionEvidenceIds.filter((id)=>knownEvidenceSet.has(id)) })), controls: investigation.controls });
   const controlConfigurationHash = hashCanonical(investigation.controls.filter((control) => applicableControlIds.includes(control.id)));
-  const snapshotHash = hashCanonical({ knownEventIds, historicalEvidence, graphVersionHash, controlConfigurationHash });
+  const knownEventsHash = hashCanonical(investigation.events.filter((event) => knownEventSet.has(event.id)));
+  const snapshotHash = hashCanonical({ eventCustodyVersion: EVENT_CUSTODY_VERSION, knownEventsHash, knownEventIds, historicalEvidence, graphVersionHash, controlConfigurationHash });
   const unresolvedEvidenceIds = [...new Set([
     ...hindsightExcludedEvidenceIds,
     ...investigation.causalEdges.flatMap((edge) => edge.missingEvidenceIds),
@@ -56,12 +58,22 @@ export function replayDecisionPoint(investigation: Investigation, decisionPointI
     "The graph and controls are represented by hashes so a later version cannot silently replace the recorded replay inputs.",
     "Alternative outcomes remain simulations and are not historical facts.",
   ];
-  const replayWithoutHash = { investigationId: investigation.id, decisionPoint, knownEventIds, knownEvidenceIds, generatedAlertIds, applicableControlIds, priorDecisionIds, unresolvedEvidenceIds, hindsightExcludedEventIds, hindsightExcludedEvidenceIds, knowledgeCutoff: knowledgeTime(decisionEvent), historicalEvidenceMutationIds: historicalMutationIds(investigation, knowledgeTime(decisionEvent)), snapshotHash, graphVersionHash, controlConfigurationHash, assumptions };
+  const replayWithoutHash = { eventCustodyVersion: EVENT_CUSTODY_VERSION, knownEventsHash, investigationId: investigation.id, decisionPoint, knownEventIds, knownEvidenceIds, generatedAlertIds, applicableControlIds, priorDecisionIds, unresolvedEvidenceIds, hindsightExcludedEventIds, hindsightExcludedEvidenceIds, knowledgeCutoff: knowledgeTime(decisionEvent), historicalEvidenceMutationIds: historicalMutationIds(investigation, knowledgeTime(decisionEvent)), snapshotHash, graphVersionHash, controlConfigurationHash, assumptions };
   return { replayId: `replay-${hashCanonical(replayWithoutHash).slice(7, 23)}`, ...replayWithoutHash, replayHash: hashCanonical(replayWithoutHash) };
+}
+
+/** A persisted replay remains valid after later append-only discoveries but not
+ * after changing its known snapshot or claiming a nonexistent excluded record. */
+export function matchesHistoricalReplay(replay:DecisionReplay,expected:DecisionReplay):boolean {
+  const {replayHash,replayId,...payload}=replay;
+  const digest=hashCanonical(payload);
+  const exact=["eventCustodyVersion","knownEventsHash","investigationId","decisionPoint","knowledgeCutoff","knownEventIds","knownEvidenceIds","generatedAlertIds","priorDecisionIds","applicableControlIds","historicalEvidenceMutationIds","snapshotHash","graphVersionHash","controlConfigurationHash"] as const;
+  return replayHash===digest && replayId===`replay-${digest.slice(7,23)}` && exact.every(key=>hashCanonical(replay[key])===hashCanonical(expected[key])) && replay.hindsightExcludedEventIds.every(id=>expected.hindsightExcludedEventIds.includes(id)) && replay.hindsightExcludedEvidenceIds.every(id=>expected.hindsightExcludedEvidenceIds.includes(id));
 }
 
 export function snapshotAtDecision(investigation: Investigation, replay: DecisionReplay): Investigation {
   const eventSet = new Set(replay.knownEventIds);
+  if(replay.eventCustodyVersion!==EVENT_CUSTODY_VERSION || replay.knownEventsHash!==hashCanonical(investigation.events.filter((event)=>eventSet.has(event.id)))) throw new Error("Replay event custody version or canonical event snapshot mismatch.");
   const evidenceSet = new Set(replay.knownEvidenceIds);
   const evidenceById = new Map(reconstructEvidenceAt(investigation, replay.knowledgeCutoff).map((record) => [record.id, record]));
   return {
@@ -106,7 +118,7 @@ export function evaluateDecisionAlternative(investigation: Investigation, replay
 }
 
 export function createInvestigationBranch(investigation: Investigation, replay: DecisionReplay, result: DecisionAlternativeResult, forkedAt = replay.knowledgeCutoff): InvestigationBranch {
-  const snapshotHash = hashCanonical({ parentInvestigationId: investigation.id, decisionPointId: replay.decisionPoint.id, availableEventIds: replay.knownEventIds, availableEvidenceIds: replay.knownEvidenceIds });
+  const snapshotHash = hashCanonical({ parentInvestigationId: investigation.id, decisionPointId: replay.decisionPoint.id, availableEventIds: replay.knownEventIds, knownEventsHash: replay.knownEventsHash, eventCustodyVersion: EVENT_CUSTODY_VERSION, availableEvidenceIds: replay.knownEvidenceIds });
   const branchWithoutId = { parentInvestigationId: investigation.id, forkDecisionPointId: replay.decisionPoint.id, forkedAt, availableEventIds: [...replay.knownEventIds], availableEvidenceIds: [...replay.knownEvidenceIds], chosenAlternativeId: result.alternative.id, chosenAction: result.alternative.kind, controlId: result.alternative.controlId, seed: result.simulation.seed, replayHash: replay.replayHash, simulationInputHash: result.simulation.input.inputHash, resultHash: result.resultHash, snapshotHash, immutableParent: true as const };
   return { id: `branch-${hashCanonical(branchWithoutId).slice(7, 23)}`, ...branchWithoutId };
 }

@@ -91,6 +91,23 @@ describe("authenticated API boundary", () => {
     let last = 0; for (let index = 0; index < 6; index += 1) last = (await login(new Request("http://localhost/api/auth/login", { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.7" }, body: JSON.stringify({ username: "admin.user", password: "invalid invalid invalid" }) }))).status; expect(last).toBe(429);
   });
 
+  it("rejects historical event replacement at the authenticated case-save boundary",async()=>{
+    setup();
+    const security=openSecurityStore();
+    const user=security.createUser({username:"event.fixture",displayName:"Operator",role:"administrator",passwordHash:"unused"});
+    const session=security.createSession(user.id);security.close();
+    const headers={cookie:`causal_proof_session=${session.token}`,"x-csrf-token":session.csrfToken,"content-type":"application/json"};
+    const original=structuredClone(demoInvestigation);
+    expect((await createInvestigation(new Request("http://localhost/api/investigations",{method:"POST",headers,body:JSON.stringify({investigation:original})}))).status).toBe(201);
+    const changed=structuredClone(original);changed.events[0].summary="Updated description";
+    const context={params:Promise.resolve({id:original.id})};
+    const response=await putInvestigation(new Request("http://localhost/api/investigations",{method:"PUT",headers,body:JSON.stringify({investigation:changed})}),context);
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toMatch(/immutable/i);
+    const read=await getInvestigation(new Request("http://localhost/api/investigations",{headers}),context);
+    expect((await read.json()).investigation.events).toEqual(original.events);
+  });
+
   it("keeps security activity free of password material", async () => {
     setup(); const security = openSecurityStore({ filename: process.env.CAUSAL_PROOF_DB_PATH }); await (async () => { const response = await bootstrap(new Request("http://localhost/api/auth/bootstrap", { method: "POST", headers: { "x-bootstrap-token": "explicit-bootstrap-token", "content-type": "application/json" }, body: JSON.stringify({ username: "audit.user", displayName: "Audit", password: "correct horse battery staple" }) })); expect(response.status).toBe(201); })(); const activity = security.listSecurityActivity(); expect(JSON.stringify(activity)).not.toContain("correct horse battery staple"); security.close();
   });

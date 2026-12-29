@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { assertEventAppend } from "@/lib/domain/event-custody";
+import { InvestigationSchema } from "@/lib/domain/types";
 import { hashCanonical } from "@/lib/domain/canonical";
 import { changeEvidenceStatus } from "@/lib/domain/kernel";
 import { GraphStateSchema, graphState } from "@/lib/domain/workbench";
@@ -39,9 +41,11 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
     const body = await request.json();
     if (body?.investigation?.id !== id) throw new Error("Investigation ID cannot change during save.");
     const current=repo.loadInvestigation(id);
-    if(hashCanonical(graphState(body.investigation))!==hashCanonical(graphState(current))) throw new Error("Causal graph changes require an explicit graph revision.");
-    if(hashCanonical(body.investigation.evidence)!==hashCanonical(current.evidence)) throw new Error("Evidence cannot be replaced through a general case save; use evidence intake or a dedicated status mutation.");
-    const investigation = repo.saveInvestigation(body.investigation, auth.user.id);
+    const parsed=InvestigationSchema.parse(body.investigation);
+    assertEventAppend(current.events,parsed.events,new Date().toISOString());
+    if(hashCanonical(graphState(parsed))!==hashCanonical(graphState(current))) throw new Error("Causal graph changes require an explicit graph revision.");
+    if(hashCanonical(parsed.evidence)!==hashCanonical(current.evidence)) throw new Error("Evidence cannot be replaced through a general case save; use evidence intake or a dedicated status mutation.");
+    const investigation = repo.saveInvestigation(parsed, auth.user.id);
     return NextResponse.json({ investigation, integrity: repo.verifyIntegrity(id) });
   } catch (error) { const status = error instanceof AuthError ? error.status : 400; return NextResponse.json({ error: error instanceof Error ? error.message : "Unable to save investigation." }, { status }); }
   finally { closeAuth(auth); repo.close(); }
