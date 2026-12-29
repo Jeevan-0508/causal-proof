@@ -92,3 +92,12 @@ test("offline verifier checks actual signed manifest, independent key and anchor
  writeFileSync(key,generateKeyPairSync("ed25519").publicKey.export({type:"spki",format:"pem"}));
  result=spawnSync(process.execPath,args,{encoding:"utf8"});expect(result.status).toBe(1);expect(result.stderr).toContain("signature is invalid");
 }));
+
+test("tampered local state cannot be legitimized by a subsequent save or package export",()=>fixture((_pack,repo)=>{
+ const current=repo.loadInvestigation(demoInvestigation.id);
+ repo.rawForTests().prepare("UPDATE investigations SET investigation_json=? WHERE id=?").run(JSON.stringify({...current,title:"Tampered state"}),current.id);
+ const count=repo.ledger(current.id).length;
+ expect(()=>repo.saveInvestigation({...current,title:"New title"})).toThrow(/integrity/i);
+ expect(()=>exportInvestigationPackage(repo,current.id)).toThrow(/integrity/i);
+ expect(repo.ledger(current.id)).toHaveLength(count);
+}));

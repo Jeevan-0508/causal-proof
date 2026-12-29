@@ -44,3 +44,31 @@ npm run typecheck
 ```
 
 Automated tests instantiate a disposable loopback HTTP server on an ephemeral port through a test-only request injection, assert the real production request options are fixed to IPv4 loopback, and exercise the actual HTTP request/response encoding and timeout/size boundaries. They also test model labels and citation validation, including malicious output and hindsight. This is separate from a genuine Ollama invocation. A genuine model result is measured only by running the exact CLI against an already installed local model.
+
+
+## Genuine Windows observations
+
+The exact Phase 14 implementation was run against the user's already installed
+local Ollama models. No output repair, retry or external call was performed.
+
+| Model | Pass | Incorrect | Invalid schema | Transport errors | Exit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| qwen2.5:0.5b | 0/4 | 4 | 0 | 0 | 1 |
+| qwen2.5:1.5b | 1/4 | 2 | 1 | 0 | 1 |
+
+These are two sizes of the same model family. The deterministic constraint
+checker rejected/marked incorrect results rather than silently filling in the
+expected output. Evidence classification is not reliable for these observed
+model/fixture configurations. A different model family, larger benchmark,
+human annotation and real-world validation remain independent gates.
+
+
+A distinct-family native Codex CLI 0.159.2 evaluation (OpenAI gpt-6.1-terra)
+used one isolated read-only batch prompt with the same four synthetic
+propositions and scoped evidence, without expected labels or later evidence.
+The model returned structured responses, each evaluated by the same
+deterministic scorer: **4/4 exact label and citation-set matches**, exit 0.
+This is a distinct batched comparison rather than the per-case Ollama
+transport. It is not a production provider integration or proof of general
+reasoning reliability. No private investigation or account identifiers were
+included; no actual Claude or Llama result is claimed here.

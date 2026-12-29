@@ -4,7 +4,7 @@ import { hashCanonical, hashEvidencePayload } from "../domain/canonical";
 import { InvestigationSchema, type DecisionReplay, type Investigation, type InvestigationBranch, type SimulationResult } from "../domain/types";
 import { investigationAtDecisionGraph } from "../domain/graph-history";
 import { replayDecisionPoint, defaultDecisionAlternatives, evaluateDecisionAlternative, createInvestigationBranch } from "../domain/replay";
-import { GraphStateSchema, graphState, validateGraphEdit } from "../domain/workbench";
+import { GraphStateSchema, graphState } from "../domain/workbench";
 import { verifyLedgerEvents, type LedgerEvent, type LedgerVerification } from "./ledger";
 import type { InvestigationRepository } from "./sqlite";
 import type { CopilotReview, CopilotRun } from "../copilot/types";
@@ -73,6 +73,7 @@ export function assertNoSecrets(value: unknown, location = "package"): void {
 }
 
 export function exportInvestigationPackage(repo: InvestigationRepository, investigationId: string, exportedAt = new Date().toISOString()): PortableInvestigationPackage {
+  if(!repo.verifyIntegrity(investigationId).valid)throw new Error("Investigation integrity failed; export refused pending review.");
   const investigation = repo.loadInvestigation(investigationId);
   assertNoSecrets(investigation, "investigation");
   repo.appendCustomEvent(investigationId, "package.exported", { packageVersion: PORTABLE_PACKAGE_VERSION }, "local-export", exportedAt);

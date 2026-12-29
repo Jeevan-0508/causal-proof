@@ -92,6 +92,7 @@ export class InvestigationRepository {
     const recordedAt = this.now();
     this.transaction(() => {
       if (!this.db.prepare("SELECT 1 FROM investigations WHERE id = ?").get(investigation.id)) throw new Error(`Unknown investigation: ${investigation.id}`);
+      if(!this.verifyIntegrity(investigation.id).valid)throw new Error("Investigation integrity failed; mutation refused pending independent review.");
       const previous = this.loadInvestigation(investigation.id);
       const previousMutationIds = new Set(previous.evidence.flatMap((record) => record.history.map((mutation) => mutation.id)));
       const newMutations = investigation.evidence.flatMap((record) => record.history).filter((mutation) => !previousMutationIds.has(mutation.id));
@@ -149,6 +150,7 @@ export class InvestigationRepository {
 
   persistReplay(investigationId: string, replay: DecisionReplay, actorId = "local-investigator"): void {
     this.requireInvestigation(investigationId);
+    if(!this.verifyIntegrity(investigationId).valid)throw new Error("Investigation integrity failed; replay refused.");
     if (replay.investigationId !== investigationId) throw new Error("Cross-investigation replay reference rejected.");
     const expected = replayDecisionPoint(this.investigationForDecision(investigationId,replay.decisionPoint.id), replay.decisionPoint.id);
     const replayComparable = { ...replay, replayHash: undefined }; const expectedComparable = { ...expected, replayHash: undefined };
@@ -166,6 +168,7 @@ export class InvestigationRepository {
 
   persistBranch(investigationId: string, branch: InvestigationBranch, simulation: SimulationResult, actorId = "local-investigator"): InvestigationBranch {
     this.requireInvestigation(investigationId);
+    if(!this.verifyIntegrity(investigationId).valid)throw new Error("Investigation integrity failed; branch refused.");
     if (branch.parentInvestigationId !== investigationId) throw new Error("Cross-investigation branch attachment rejected.");
     const investigation = this.investigationForDecision(investigationId,branch.forkDecisionPointId); const replay = replayDecisionPoint(investigation, branch.forkDecisionPointId); if (branch.replayHash !== replay.replayHash) throw new Error("Branch replay binding mismatch.");
     const alternative = defaultDecisionAlternatives(investigation, replay).find((item) => item.id === branch.chosenAlternativeId); if (!alternative) throw new Error("Unknown decision alternative for branch.");
@@ -231,6 +234,7 @@ export class InvestigationRepository {
 
   persistCopilotRun(answer: CopilotAnswer, actorUserId: string): CopilotRun {
     this.requireInvestigation(answer.investigationId);
+    if(!this.verifyIntegrity(answer.investigationId).valid)throw new Error("Investigation integrity failed; copilot record refused.");
     const createdAt = answer.generatedAt;
     const run: CopilotRun = { runId: answer.runId, investigationId: answer.investigationId, actorUserId, question: answer.question, mode: answer.mode, provider: answer.provider, modelVersion: answer.modelVersion, knowledgeCutoff: answer.knowledgeCutoff, replayId: answer.replayId, replayHash: answer.replayHash, inputHash: answer.inputHash, answer, createdAt };
     this.transaction(() => {
