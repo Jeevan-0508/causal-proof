@@ -1,4 +1,6 @@
 import fs from "node:fs";
+import { randomUUID } from "node:crypto";
+import { constructEvidenceRecord } from "../domain/evidence-intake";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { hashCanonical, hashEvidencePayload } from "../domain/canonical";
@@ -105,6 +107,15 @@ export class InvestigationRepository {
       for (const mutation of newMutations) this.append(investigation.id, "evidence.mutated", actorId, mutation.recordedAt, { evidenceId: mutation.evidenceId, mutation });
     });
     return investigation;
+  }
+
+  appendEvidenceIntake(id: string, draft: unknown, actorId: string): { investigation: Investigation; evidenceId: string } {
+    return this.db.transaction(() => {
+      const current=this.loadInvestigation(id);
+      const record=constructEvidenceRecord(current,draft,this.now(),`evd-${randomUUID()}`);
+      const investigation=this.saveInvestigation({...current,evidence:[...current.evidence,record]},actorId);
+      return {investigation,evidenceId:record.id};
+    }).immediate();
   }
 
   loadInvestigation(id: string): Investigation {

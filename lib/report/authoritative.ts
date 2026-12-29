@@ -41,9 +41,6 @@ export type AuthoritativeReport = ReturnType<typeof exportReport> & {
 
 import { eventKnowledgeTime as knowledgeTime } from "../domain/knowledge";
 
-function latestCutoff(investigation: Investigation): string {
-  return investigation.events.map(knowledgeTime).sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? investigation.events[0]?.ingestedAt ?? new Date(0).toISOString();
-}
 
 function historicalGraph(repo: InvestigationRepository, investigationId: string, cutoff: string): { version: number | null; graph: GraphState; graphHash: string } {
   const versions = repo.listGraphVersions(investigationId).filter((version) => Date.parse(version.createdAt) <= Date.parse(cutoff));
@@ -86,13 +83,14 @@ export function buildAuthoritativeReport(repo: InvestigationRepository, investig
   const integrity = repo.verifyIntegrity(investigationId);
   if (!integrity.valid) throw new Error(`REPORT_INTEGRITY_FAILURE: ${integrity.issues.join(" ")}`);
   const selectedReplay = options.decisionPointId ? replayDecisionPoint(stored, options.decisionPointId) : undefined;
-  const cutoff = selectedReplay?.knowledgeCutoff ?? latestCutoff(stored);
+  const generatedAt=options.generatedAt ?? new Date().toISOString();
+  const cutoff = selectedReplay?.knowledgeCutoff ?? generatedAt;
   const graph = historicalGraph(repo, investigationId, cutoff);
   const historicalEvidence = reconstructEvidenceAt(stored, cutoff);
   const events = stored.events.filter((event) => Date.parse(knowledgeTime(event)) <= Date.parse(cutoff));
   const historical: Investigation = { ...stored, events, evidence: historicalEvidence, ...graph.graph };
   const replayContext = replayContextAtCutoff(repo, stored, cutoff, selectedReplay);
-  const base = exportReport(historical, replayContext.alternativeResults[0]?.simulation, options.generatedAt ?? new Date().toISOString(), replayContext);
+  const base = exportReport(historical, replayContext.alternativeResults[0]?.simulation, generatedAt, replayContext);
   const causalHypotheses = base.causalHypotheses;
   const packageConsistency = validateGraphEdit(stored, graph.graph).valid && stored.evidence.every((record) => record.history.at(-1)?.nextStatus === record.status) ? "consistent" : "inconsistent";
   const activeEvidenceByHypothesis = Object.fromEntries(causalHypotheses.map((item) => [item.hypothesisId, { supporting: item.activeSupportingEvidenceIds, contradicting: item.activeContradictingEvidenceIds }]));

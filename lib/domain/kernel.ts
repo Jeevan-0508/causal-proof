@@ -229,7 +229,7 @@ export function exportReport(investigation: Investigation, simulation?: Simulati
     generatedAt,
     investigationId: investigation.id,
     title: investigation.title,
-    executiveSummary: "Synthetic logistics-fraud investigation with delayed monitoring, conflicting evidence, and competing causal explanations.",
+    executiveSummary: `Investigation ${investigation.title}: ${investigation.events.length} event records, ${investigation.evidence.length} evidence records, and ${investigation.causalEdges.length} causal hypotheses within the selected scope. Source truth and causal identification require independent evidence and human review.`,
     chronology,
     evidence: investigation.evidence,
     causalHypotheses: deriveHypothesisAssessments(investigation),

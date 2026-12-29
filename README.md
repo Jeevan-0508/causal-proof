@@ -124,7 +124,7 @@ npm run verify:showcase
 npm run test:e2e:showcase
 ```
 
-Use Node.js 22 (CI) or Node.js 24 (local verification); keep the lockfile. For a fresh real investigation, sign in with a bootstrap-created administrator, choose **Import events into a new investigation**, and select an event JSON/CSV file. From an open case, **Import events** creates another independently identified case. Imports contain only events: no evidence, causal graph, controls, or conclusions are inherited. See [Phase 11 investigation integrity](docs/PHASE-11-INVESTIGATION-INTEGRITY.md) for a sample, exact limitations, validation and roadmap.
+Use Node.js 22 (CI) or Node.js 24 (local verification); keep the lockfile. For a fresh real investigation, sign in with a bootstrap-created administrator, choose **Import events into a new investigation**, and select an event JSON/CSV file. From an open case, **Import events** creates another independently identified case. Imports contain only events: no evidence, causal graph, controls, or conclusions are inherited. See [Phase 11 investigation integrity](docs/PHASE-11-INVESTIGATION-INTEGRITY.md) for a sample, exact limitations, validation and roadmap. To retain a bounded human-submitted source statement, see [Phase 12 evidence intake](docs/PHASE-12-EVIDENCE-INTAKE.md).
 
 The first Playwright run may require `npx playwright install chromium`. For a normal local run, set `CAUSAL_PROOF_BOOTSTRAP_TOKEN`, start the app, and use the bootstrap form to create the first administrator. There is no default administrator password.
 

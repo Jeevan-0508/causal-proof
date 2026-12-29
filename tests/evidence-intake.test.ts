@@ -1,0 +1,90 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, test } from "vitest";
+import { POST as intake } from "../app/api/investigations/[id]/evidence/route";
+import { POST as createCase } from "../app/api/investigations/route";
+import { PUT as replaceCase } from "../app/api/investigations/[id]/route";
+import { openInvestigationRepository } from "../lib/persistence/sqlite";
+import { openSecurityStore, hashPassword } from "../lib/security/store";
+import { demoInvestigation } from "../lib/domain/demo";
+import { createImportedInvestigation } from "../lib/domain/import";
+import { hashEvidencePayload } from "../lib/domain/canonical";
+import { buildAuthoritativeReport } from "../lib/report/authoritative";
+import { replayDecisionPoint } from "../lib/domain/replay";
+
+const roots:string[]=[];
+afterEach(()=>{delete process.env.CAUSAL_PROOF_DB_PATH; for(const path of roots.splice(0)) rmSync(path,{recursive:true,force:true});});
+const draft={type:"reported_claim",title:"Operator report",source:"fixture://operator-report",observedAt:"2026-04-08T08:00:00Z",rationale:"Analyst retained the supplied statement.",text:"Synthetic source statement",contradictsEvidenceIds:[]};
+async function setup(){
+ const dir=mkdtempSync(join(tmpdir(),"causal-proof-evidence-"));roots.push(dir);process.env.CAUSAL_PROOF_DB_PATH=join(dir,"case.sqlite");
+ const repo=openInvestigationRepository(); const security=openSecurityStore();
+ const user=security.createUser({username:"lead-intake",displayName:"Lead",role:"lead_investigator",passwordHash:await hashPassword("synthetic evidence test")});
+ const session=security.createSession(user.id);
+ const a={...createImportedInvestigation(demoInvestigation.events),id:"case-a"};const b={...createImportedInvestigation(demoInvestigation.events),id:"case-b"};
+ repo.createInvestigation(a,user.id);repo.createInvestigation(b,user.id);security.addMembership(a.id,user.id,"lead_investigator",user.id);
+ security.close();repo.close();
+ const headers={cookie:`causal_proof_session=${session.token}`,"x-csrf-token":session.csrfToken,"content-type":"application/json"};
+ const send=(body:unknown,method="POST")=>new Request("http://localhost/api/evidence",{method,headers,body:JSON.stringify(body)});
+ const context=(id:string)=>({params:Promise.resolve({id})});
+ return {a,b,user,send,context};
+}
+
+test("actual authorized intake generates original hash, fresh availability/history and attributed ledger",async()=>{
+ const {a,user,send,context}=await setup();
+ const start=Date.now();
+ const response=await intake(send(draft),context(a.id));
+ expect(response.status).toBe(201);
+ const {investigation,evidenceId}=await response.json();const record=investigation.evidence[0];
+ expect(record.id).toBe(evidenceId);expect(record.id).not.toBe(demoInvestigation.evidence[0].id);
+ expect(Date.parse(record.availableAt)).toBeGreaterThanOrEqual(start);
+ expect(record.observedAt).toBe(draft.observedAt);
+ expect(record.originalPayload).toEqual({text:draft.text});expect(record.payload).toEqual(record.originalPayload);
+ expect(record.originalIntegrityHash).toBe(hashEvidencePayload(record.originalPayload));
+ expect(record.integrityHash).toBe(record.originalIntegrityHash);
+ expect(record.history).toEqual([expect.objectContaining({kind:"created",recordedAt:record.availableAt,evidenceId:record.id,nextStatus:"active",previousStatus:null})]);
+ expect(replayDecisionPoint(investigation,"decision-evt-006").knownEvidenceIds).not.toContain(record.id);
+ const repo=openInvestigationRepository();try {
+  expect(repo.loadInvestigation(a.id).evidence[0]).toEqual(record);
+  expect(repo.verifyIntegrity(a.id).valid).toBe(true);
+  const current=buildAuthoritativeReport(repo,a.id);
+  expect(current.evidence.map((entry)=>entry.id)).toContain(record.id);
+  expect(current.executiveSummary).not.toContain("Synthetic logistics-fraud");
+  const historical=buildAuthoritativeReport(repo,a.id,{decisionPointId:"decision-evt-006"});
+  expect(historical.evidence.map((entry)=>entry.id)).not.toContain(record.id);
+  expect(repo.ledger(a.id).some((entry)=>entry.eventType==="evidence.mutated"&&entry.actorId===user.id)).toBe(true);
+ } finally {repo.close();}
+});
+
+test("rejects forged full record, future observation, cross-case access, unknown contradiction and duplicate",async()=>{
+ const {a,b,send,context}=await setup();
+ for(const input of [demoInvestigation.evidence[0],{...draft,availableAt:"2020-01-01T00:00:00Z"},{...draft,observedAt:"2099-01-01T00:00:00Z"},{...draft,contradictsEvidenceIds:["unknown"]},{...draft,text:"x".repeat(40000)}]){
+  expect((await intake(send(input),context(a.id))).status).toBe(400);
+ }
+ expect((await intake(send(draft),context(b.id))).status).toBe(403);
+ expect((await intake(send(draft),context(a.id))).status).toBe(201);
+ expect((await intake(send({...draft,title:"Duplicate title"}),context(a.id))).status).toBe(400);
+ const repo=openInvestigationRepository(); try {expect(repo.loadInvestigation(a.id).evidence).toHaveLength(1);expect(repo.loadInvestigation(b.id).evidence).toEqual([]);} finally{repo.close();}
+});
+
+test("normal create and generic PUT cannot inject or replace caller-authored evidence",async()=>{
+ const {a,send,context}=await setup();
+ const malicious={...a,evidence:demoInvestigation.evidence};
+ expect((await replaceCase(send({investigation:malicious},"PUT"),context(a.id))).status).toBe(400);
+ expect((await createCase(send({investigation:{...malicious,id:"new-forged-case"}}))).status).toBe(400);
+ const repo=openInvestigationRepository();try {expect(repo.loadInvestigation(a.id).evidence).toEqual([]);expect(repo.hasInvestigation("new-forged-case")).toBe(false);} finally{repo.close();}
+});
+
+test("body cap is enforced even with no content-length; duplicates and valid contradictions are case-local",async()=>{
+ const {a,send,context}=await setup();
+ const long=send({...draft,text:"x".repeat(170_000)});
+ expect(long.headers.get("content-length")).toBeNull();
+ expect((await intake(long,context(a.id))).status).toBe(413);
+ const first=await intake(send(draft),context(a.id));expect(first.status).toBe(201);
+ const {evidenceId}=await first.json();
+ const second=await intake(send({...draft,source:"fixture://second-source",contradictsEvidenceIds:[evidenceId]}),context(a.id));
+ expect(second.status).toBe(201);
+ const secondRecord=(await second.json()).investigation.evidence[1];
+ expect(secondRecord.contradictsEvidenceIds).toEqual([evidenceId]);
+ expect((await intake(send({...draft,source:"fixture://third-source",contradictsEvidenceIds:[evidenceId,evidenceId]}),context(a.id))).status).toBe(400);
+});

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { hashCanonical } from "@/lib/domain/canonical";
 import { changeEvidenceStatus } from "@/lib/domain/kernel";
 import { GraphStateSchema } from "@/lib/domain/workbench";
 import { openInvestigationRepository } from "@/lib/persistence/sqlite";
@@ -35,6 +36,8 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
     enforceRequestSize(request); auth = requireAuth(request); requireCsrf(request, auth); requirePermission(auth, "investigation.write", id);
     const body = await request.json();
     if (body?.investigation?.id !== id) throw new Error("Investigation ID cannot change during save.");
+    const current=repo.loadInvestigation(id);
+    if(hashCanonical(body.investigation.evidence)!==hashCanonical(current.evidence)) throw new Error("Evidence cannot be replaced through a general case save; use evidence intake or a dedicated status mutation.");
     const investigation = repo.saveInvestigation(body.investigation, auth.user.id);
     return NextResponse.json({ investigation, integrity: repo.verifyIntegrity(id) });
   } catch (error) { const status = error instanceof AuthError ? error.status : 400; return NextResponse.json({ error: error instanceof Error ? error.message : "Unable to save investigation." }, { status }); }
