@@ -235,15 +235,15 @@ export default function Home() {
       <div className="brand"><span className="brand-mark">C</span><span>CAUSAL<span className="slash">//</span>PROOF</span></div>
       <div className="rail-rule" />
       <nav aria-label="Investigation modules">
-        <button aria-current={activeTab === "timeline" ? "page" : undefined} title="Forensic timeline" className={activeTab === "timeline" ? "rail-item active" : "rail-item"} onClick={() => setActiveTab("timeline")}><Icon>◷</Icon><span>Reconstruction</span></button>
-        <button className={activeTab === "evidence" ? "rail-item active" : "rail-item"} onClick={() => setActiveTab("evidence")}><Icon>◈</Icon><span>Evidence intelligence</span><small>{activeEvidenceCount}</small></button>
-        <button className={activeTab === "causal" ? "rail-item active" : "rail-item"} onClick={() => setActiveTab("causal")}><Icon>⌘</Icon><span>Causal hypotheses</span></button>
-        <button className={activeTab === "replay" ? "rail-item active" : "rail-item"} onClick={() => setActiveTab("replay")}><Icon>↻</Icon><span>Decision replay</span><small>{decisionPoints.length}</small></button>
-        <button className={activeTab === "lab" ? "rail-item active" : "rail-item"} onClick={() => setActiveTab("lab")}><Icon>△</Icon><span>Counterfactual lab</span></button>
-        <button className={activeTab === "library" ? "rail-item active" : "rail-item"} onClick={() => setActiveTab("library")}><Icon>▤</Icon><span>Investigation library</span><small>{library.length}</small></button>
-        <button className={activeTab === "copilot" ? "rail-item active" : "rail-item"} onClick={() => setActiveTab("copilot")}><Icon>✦</Icon><span>Investigator copilot</span></button>
-        <button className={activeTab === "security" ? "rail-item active" : "rail-item"} onClick={() => setActiveTab("security")}><Icon>⌾</Icon><span>Security workspace</span></button>
-        <button aria-current={activeTab === "demo" ? "page" : undefined} title="Guided synthetic investigation" className={activeTab === "demo" ? "rail-item active" : "rail-item"} onClick={() => setActiveTab("demo")}><Icon>◎</Icon><span>Guided demo</span><small>10</small></button>
+        <button aria-label="Reconstruction" title="Reconstruction" aria-current={activeTab === "timeline" ? "page" : undefined} className={activeTab === "timeline" ? "rail-item active" : "rail-item"} onClick={() => setActiveTab("timeline")}><Icon>◷</Icon><span>Reconstruction</span></button>
+        <button aria-label="Evidence intelligence" title="Evidence intelligence" className={activeTab === "evidence" ? "rail-item active" : "rail-item"} onClick={() => setActiveTab("evidence")}><Icon>◈</Icon><span>Evidence intelligence</span><small>{activeEvidenceCount}</small></button>
+        <button aria-label="Causal hypotheses" title="Causal hypotheses" className={activeTab === "causal" ? "rail-item active" : "rail-item"} onClick={() => setActiveTab("causal")}><Icon>⌘</Icon><span>Causal hypotheses</span></button>
+        <button aria-label="Decision replay" title="Decision replay" className={activeTab === "replay" ? "rail-item active" : "rail-item"} onClick={() => setActiveTab("replay")}><Icon>↻</Icon><span>Decision replay</span><small>{decisionPoints.length}</small></button>
+        <button aria-label="Counterfactual lab" title="Counterfactual lab" className={activeTab === "lab" ? "rail-item active" : "rail-item"} onClick={() => setActiveTab("lab")}><Icon>△</Icon><span>Counterfactual lab</span></button>
+        <button aria-label="Investigation library" title="Investigation library" className={activeTab === "library" ? "rail-item active" : "rail-item"} onClick={() => setActiveTab("library")}><Icon>▤</Icon><span>Investigation library</span><small>{library.length}</small></button>
+        <button aria-label="Investigator copilot" title="Investigator copilot" className={activeTab === "copilot" ? "rail-item active" : "rail-item"} onClick={() => setActiveTab("copilot")}><Icon>✦</Icon><span>Investigator copilot</span></button>
+        <button aria-label="Security workspace" title="Security workspace" className={activeTab === "security" ? "rail-item active" : "rail-item"} onClick={() => setActiveTab("security")}><Icon>⌾</Icon><span>Security workspace</span></button>
+        <button aria-label="Guided demo" title="Guided demo" aria-current={activeTab === "demo" ? "page" : undefined} className={activeTab === "demo" ? "rail-item active" : "rail-item"} onClick={() => setActiveTab("demo")}><Icon>◎</Icon><span>Guided demo</span><small>10</small></button>
       </nav>
       <div className="rail-bottom"><div className="system"><span className="status-dot" />Local kernel online</div><div className="version">CAUSAL//PROOF <span>v0.2</span></div></div>
     </aside>

@@ -21,8 +21,8 @@ test("event import creates a fresh persisted case without demo evidence or stale
   await page.getByLabel("Source reference").fill("fixture://operator-statement");
   await page.getByLabel("Observed at (ISO 8601)").fill("2026-04-08T08:00:00Z");
   await page.getByLabel("Analyst rationale").fill("Retain source statement for review.");
-  await page.getByLabel("Source text").fill("Synthetic operator reported unavailable service.");
-  await page.getByRole("button",{name:"Record evidence"}).click();
+  await page.getByRole("textbox",{name:"Source text",exact:true}).fill("Synthetic operator reported unavailable service.");
+  await page.getByRole("button",{name:"Record evidence",exact:true}).click();
   await expect(page.getByRole("button",{name:/Operator statement/})).toBeVisible();
   await expect(page.getByText("Evidence retained. Source truth and pre-intake custody remain unverified.")).toBeVisible();
   await page.getByRole("button",{name:/Operator statement/}).click();
@@ -36,8 +36,8 @@ test("event import creates a fresh persisted case without demo evidence or stale
   await page.getByLabel("Observed at (ISO 8601)").fill("2026-04-08T08:00:00Z");
   await page.getByLabel("Analyst rationale").fill("Retain original selected bytes.");
   await page.getByRole("radio",{name:"Retain source file"}).check();
-  await page.getByLabel("Source file").setInputFiles({name:"incident.csv",mimeType:"text/csv",buffer:sourceBytes});
-  await page.getByRole("button",{name:"Record evidence"}).click();
+  await page.locator('input[type=file][accept^=".txt"]').setInputFiles({name:"incident.csv",mimeType:"text/csv",buffer:sourceBytes});
+  await page.getByRole("button",{name:"Record evidence",exact:true}).click();
   await page.getByRole("button",{name:/Original incident file/}).click();
   await expect(page.getByText(sourceHash,{exact:true})).toBeVisible();
   await expect(page.getByText("ORIGINAL BYTE PROOF")).toBeVisible();

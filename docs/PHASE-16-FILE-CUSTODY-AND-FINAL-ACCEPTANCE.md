@@ -23,7 +23,8 @@ different declared sources do not establish independent corroboration.
 
 Open the retained record to inspect the text, original byte hash and size.
 Current/historical JSON and portable package export preserve exact original
-bytes and proof; PDF includes filename, size and original-byte hash but does
+bytes and proof (canonical base64, SHA-256 of decoded bytes, byte count as a
+decimal string in the existing string-valued evidence payload); PDF includes filename, size and original-byte hash but does
 not embed the base64 data. Shared state/package verification decodes and hashes
 the bytes again, checks exact size, declared metadata and decoded text, and
 rejects inconsistent raw-byte proof even if canonical evidence hashes were

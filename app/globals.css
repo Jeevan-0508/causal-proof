@@ -104,3 +104,9 @@ button { color: inherit; cursor: pointer; }
 .hypothesis-evidence-fields textarea { width:100%; min-height:80px; resize:vertical; }
 .case-graph { max-width: 100%; }
 .case-graph svg { width: auto; min-height: 0; }
+
+/* The fixed overlay bounds the drawer to the visual viewport. The added
+   provenance/payload fields may be taller than a desktop or mobile display. */
+.modal-backdrop { overflow: hidden; }
+.drawer { height: 100vh; height: 100dvh; max-height: 100%; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; box-sizing: border-box; }
+@media (max-width: 850px) { .rail-item > .icon { display: inline-grid; } }
