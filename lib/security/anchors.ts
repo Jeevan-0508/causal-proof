@@ -6,7 +6,9 @@ import type { InvestigationRepository } from "../persistence/sqlite";
 import type { AnchorCheckpoint, AnchorVerification } from "./types";
 import type { SecurityStore } from "./store";
 import type { SigningKeyProvider } from "./keys";
-import { verifySignedPayload } from "./keys";
+import { verifyCheckpointEnvelope } from "./checkpoint-verification";
+
+function safeIdentity(id:string):void {if(!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(id))throw new Error("Unsafe investigation identity.");}
 
 export interface IndependentAnchorStore {
   publish(checkpoint: AnchorCheckpoint): string;
@@ -21,8 +23,8 @@ export class FileAnchorStore implements IndependentAnchorStore {
     if (this.directory === databaseDirectory || this.directory.startsWith(`${databaseDirectory}${path.sep}`) || databaseDirectory.startsWith(`${this.directory}${path.sep}`)) throw new Error("The independent anchor directory must be outside the database directory boundary.");
     fs.mkdirSync(this.directory, { recursive: true });
   }
-  publish(checkpoint: AnchorCheckpoint): string { const filename = `checkpoint-${checkpoint.investigationId}-${checkpoint.checkpointSequence}.json`; const finalPath = path.join(this.directory, filename); const tempPath = `${finalPath}.${randomUUID()}.tmp`; fs.writeFileSync(tempPath, JSON.stringify(checkpoint, null, 2), { encoding: "utf8", flag: "wx" }); fs.renameSync(tempPath, finalPath); return finalPath; }
-  latest(investigationId: string): AnchorCheckpoint | null { const files = fs.readdirSync(this.directory).filter((file) => file.startsWith(`checkpoint-${investigationId}-`) && file.endsWith(".json")).sort((left, right) => Number(left.slice(`checkpoint-${investigationId}-`.length, -5)) - Number(right.slice(`checkpoint-${investigationId}-`.length, -5))); const latest = files.at(-1); if (!latest) return null; return JSON.parse(fs.readFileSync(path.join(this.directory, latest), "utf8")) as AnchorCheckpoint; }
+  publish(checkpoint: AnchorCheckpoint): string { safeIdentity(checkpoint.investigationId); if(!Number.isSafeInteger(checkpoint.checkpointSequence)||checkpoint.checkpointSequence<1)throw new Error("Unsafe checkpoint sequence."); const filename = `checkpoint-${checkpoint.investigationId}-${checkpoint.checkpointSequence}.json`; const finalPath = path.join(this.directory, filename); const tempPath = `${finalPath}.${randomUUID()}.tmp`; fs.writeFileSync(tempPath, JSON.stringify(checkpoint, null, 2), { encoding: "utf8", flag: "wx" }); try { fs.linkSync(tempPath,finalPath); } finally { fs.unlinkSync(tempPath); } return finalPath; }
+  latest(investigationId: string): AnchorCheckpoint | null { safeIdentity(investigationId); const files = fs.readdirSync(this.directory).filter((file) => file.startsWith(`checkpoint-${investigationId}-`) && file.endsWith(".json")).sort((left, right) => Number(left.slice(`checkpoint-${investigationId}-`.length, -5)) - Number(right.slice(`checkpoint-${investigationId}-`.length, -5))); const latest = files.at(-1); if (!latest) return null; return JSON.parse(fs.readFileSync(path.join(this.directory, latest), "utf8")) as AnchorCheckpoint; }
 }
 
 export function configuredAnchorStore(databaseFilename: string): FileAnchorStore | null { const root = process.env.CAUSAL_PROOF_ANCHOR_DIR; return root ? new FileAnchorStore(root, databaseFilename) : null; }
@@ -32,5 +34,17 @@ export function createCheckpoint(repo: InvestigationRepository, security: Securi
 }
 
 export function verifyAgainstAnchor(repo: InvestigationRepository, security: SecurityStore, investigationId: string, anchorStore: IndependentAnchorStore | null): AnchorVerification {
-  const local = repo.verifyIntegrity(investigationId); if (!anchorStore) return { status: "authenticity_unknown", valid: false, issues: ["No independent anchor directory is configured."], trustNote: "A local ledger is not an independent trust anchor." }; const checkpoint = anchorStore.latest(investigationId); if (!checkpoint) return { status: "missing_anchor", valid: false, issues: ["No external checkpoint exists for this investigation."], trustNote: "An investigation is not externally anchored until a checkpoint is published to a separate protected location." }; const issues: string[] = []; const key = security.getKey(checkpoint.keyId); if (!key) return { status: "unknown_signer", valid: false, checkpoint, issues: [`Unknown signing key ${checkpoint.keyId}.`], trustNote: "The verifier has no trusted public key for this checkpoint." }; if (!verifySignedPayload(checkpoint.manifest, checkpoint.signature, key.publicKeyPem)) issues.push("Checkpoint signature is invalid."); if (key.status === "revoked" && key.revokedAt && Date.parse(checkpoint.createdAt) > Date.parse(key.revokedAt)) issues.push("Checkpoint was signed after its key was revoked."); const events = repo.ledger(investigationId); if (events.length < checkpoint.eventCount) issues.push("Local ledger is truncated below the anchored event count."); else if (events[checkpoint.checkpointSequence - 1]?.eventHash !== checkpoint.ledgerHeadHash) issues.push("Local ledger does not match the anchored checkpoint prefix."); if (!local.valid) issues.push(...local.issues); return { status: issues.some((issue) => issue.includes("signature")) ? "signature_invalid" : issues.length ? "anchor_mismatch" : "externally_anchored", valid: issues.length === 0, checkpoint, issues, trustNote: "External anchoring verifies the signed checkpoint against a separate copy and trusted public-key registry. It does not prove trusted time, evidence truth, or legal admissibility." };
+  const local=repo.verifyIntegrity(investigationId);
+  if(!anchorStore)return {status:"authenticity_unknown",valid:false,issues:["No independent anchor directory is configured."],trustNote:"A local ledger is not an independent trust anchor."};
+  let checkpoint:AnchorCheckpoint|null;
+  try{checkpoint=anchorStore.latest(investigationId);}catch{return {status:"anchor_mismatch",valid:false,issues:["Malformed or unavailable external checkpoint."],trustNote:"Checkpoint verification failed."};}
+  if(!checkpoint)return {status:"missing_anchor",valid:false,issues:["No external checkpoint exists for this investigation."],trustNote:"A separate protected checkpoint has not been supplied."};
+  const key=security.getKey(checkpoint.keyId);
+  if(!key)return {status:"unknown_signer",valid:false,checkpoint,issues:["Unknown signing key."],trustNote:"The verifier has no trusted public key for this checkpoint."};
+  const verified=verifyCheckpointEnvelope(checkpoint,investigationId,repo.ledger(investigationId),key.publicKeyPem);
+  const issues=[...verified.issues];
+  if(Date.parse(checkpoint.createdAt)<Date.parse(key.validFrom))issues.push("Checkpoint was signed before its key became valid.");
+  if(key.status==="revoked"&&key.revokedAt&&Date.parse(checkpoint.createdAt)>Date.parse(key.revokedAt))issues.push("Checkpoint was signed after its key was revoked.");
+  if(!local.valid)issues.push(...local.issues);
+  return {status:issues.some((issue)=>issue.includes("signature"))?"signature_invalid":issues.length?"anchor_mismatch":"externally_anchored",valid:issues.length===0,checkpoint,issues,trustNote:"Only the signed ledger prefix is verified against the separate public-key registry. Later events are unanchored, and source truth, trusted time and legal admissibility remain unknown."};
 }

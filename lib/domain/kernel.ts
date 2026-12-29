@@ -88,10 +88,16 @@ export function assessHypothesis(investigation: Investigation, edge: CausalEdge)
   const activeSupportingEvidenceIds = edge.supportingEvidenceIds.filter((id) => evidenceById.get(id)?.status === "active");
   const activeContradictingEvidenceIds = edge.contradictingEvidenceIds.filter((id) => evidenceById.get(id)?.status === "active");
   const warnings: string[] = [];
+  const interventionActive=edge.interventionEvidenceIds.length>0&&edge.interventionEvidenceIds.every((id)=>evidenceById.get(id)?.status==="active");
+  const confounders=edge.confounderNodeIds.length?edge.confounderNodeIds:identifyConfounders(investigation,edge);
   let causalStatus: HypothesisAssessment["causalStatus"] = edge.causalStatus;
   if (edge.temporalOnly || activeSupportingEvidenceIds.length === 0 || edge.missingEvidenceIds.length > 0) causalStatus = "unidentifiable";
-  else if (edge.evidenceMode === "observational" || activeContradictingEvidenceIds.length > 0) causalStatus = "plausible";
+  else if (edge.evidenceMode === "interventional" && !interventionActive) causalStatus="unidentifiable";
+  else if (edge.evidenceMode === "observational" || activeContradictingEvidenceIds.length > 0 || confounders.length>0 || edge.causalStatus!=="established") causalStatus="plausible";
   else causalStatus = "established";
+  if(edge.evidenceMode==="interventional"&&!interventionActive)warnings.push("Intervention record absent, challenged or withdrawn; causal identification is withheld.");
+  if(confounders.length)warnings.push("Possible confounders require independent identification evidence.");
+  if(causalStatus==="established")warnings.push("Established is an analyst-declared model status with active intervention references, not independent causal validation.");
   if (edge.evidenceMode === "observational") warnings.push("Observational evidence alone does not identify this causal effect.");
   if (edge.missingEvidenceIds.length) warnings.push(`Missing evidence: ${edge.missingEvidenceIds.join(", ")}.`);
   if (activeContradictingEvidenceIds.length) warnings.push(`Active contradictory evidence: ${activeContradictingEvidenceIds.join(", ")}.`);

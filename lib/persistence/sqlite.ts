@@ -49,7 +49,7 @@ function validateInvestigation(investigation: Investigation): Investigation {
     if (record.history.at(-1)?.nextStatus !== record.status) throw new Error(`Evidence status history does not end at current status: ${record.id}.`);
     if (record.history.some((mutation) => mutation.originalIntegrityHash !== record.originalIntegrityHash)) throw new Error(`Evidence mutation integrity binding mismatch: ${record.id}.`);
   }
-  const graph = validateGraphEdit(parsed.data, { causalNodes: parsed.data.causalNodes, causalEdges: parsed.data.causalEdges, controls: parsed.data.controls });
+  const graph = validateGraphEdit(parsed.data, { causalNodes: parsed.data.causalNodes, causalEdges: parsed.data.causalEdges, controls: parsed.data.controls }, {allowInactiveInterventionEvidence:true});
   if (!graph.valid) throw new Error(`Invalid causal graph: ${graph.issues.filter((issue) => issue.severity === "error").map((issue) => issue.message).join(" ")}`);
   return parsed.data;
 }
@@ -81,7 +81,7 @@ export class InvestigationRepository {
       this.db.prepare(`INSERT INTO investigations(id, title, status, currency, investigation_json, created_at, updated_at, schema_version)
         VALUES (?, ?, ?, ?, ?, ?, ?, 1)`).run(investigation.id, investigation.title, investigation.status, investigation.currency, JSON.stringify(investigation), recordedAt, recordedAt);
       this.replaceChildren(investigation);
-      this.append(investigation.id, "investigation.created", actorId, recordedAt, { investigationId: investigation.id, title: investigation.title });
+      this.append(investigation.id, "investigation.created", actorId, recordedAt, { investigationId: investigation.id, title: investigation.title, investigationHash: hashCanonical(investigation) });
       for (const mutation of investigation.evidence.flatMap((record) => record.history)) this.append(investigation.id, "evidence.mutated", actorId, mutation.recordedAt, { evidenceId: mutation.evidenceId, mutation });
     });
     return investigation;
@@ -135,7 +135,7 @@ export class InvestigationRepository {
       (SELECT COUNT(*) FROM counterfactual_branches b WHERE b.investigation_id = i.id) AS branchCount
       FROM investigations i ORDER BY i.updated_at DESC, i.id ASC`).all() as Array<Record<string, unknown>>;
     return rows.map((row) => ({
-      id: String(row.id), title: String(row.title), status: String(row.status) as Investigation["status"], updatedAt: String(row.updatedAt), evidenceCount: Number(row.evidenceCount), branchCount: Number(row.branchCount), integrity: verifyLedger(this.db, String(row.id)).status,
+      id: String(row.id), title: String(row.title), status: String(row.status) as Investigation["status"], updatedAt: String(row.updatedAt), evidenceCount: Number(row.evidenceCount), branchCount: Number(row.branchCount), integrity: this.verifyIntegrity(String(row.id)).status,
     }));
   }
 
@@ -326,7 +326,29 @@ export class InvestigationRepository {
 
   ledger(investigationId: string): LedgerEvent[] { this.requireInvestigation(investigationId); return readLedger(this.db, investigationId); }
 
-  verifyIntegrity(investigationId: string): LedgerVerification { this.requireInvestigation(investigationId); return verifyLedger(this.db, investigationId); }
+  verifyIntegrity(investigationId: string): LedgerVerification {
+    this.requireInvestigation(investigationId);
+    const ledger=verifyLedger(this.db,investigationId);
+    const issues=[...ledger.issues];
+    let hasStateBinding=false;
+    try{
+      const current=this.loadInvestigation(investigationId);
+      const latest=readLedger(this.db,investigationId).filter((entry)=>["investigation.created","investigation.saved"].includes(entry.eventType)&&typeof (entry.payload as {investigationHash?:unknown})?.investigationHash==="string").at(-1);
+      hasStateBinding=Boolean(latest);
+      if(latest&&(latest.payload as {investigationHash:string}).investigationHash!==hashCanonical(current))issues.push("Investigation does not match the latest ledger-bound canonical state.");
+      for(const record of current.evidence)if(hashEvidencePayload(record.payload)!==record.integrityHash||hashEvidencePayload(record.originalPayload)!==record.originalIntegrityHash)issues.push(`Evidence payload hash mismatch: ${record.id}.`);
+      const versions=this.listGraphVersions(investigationId);
+      if(versions.some((version,index)=>version.version!==index+1||hashCanonical(version.graph)!==version.graphHash)||versions.at(-1)?.graphHash!==hashCanonical({causalNodes:current.causalNodes,causalEdges:current.causalEdges,controls:current.controls}))issues.push("Graph revision hashes do not match persisted graph state.");
+      const recordRows=this.db.prepare("SELECT evidence_id AS id,record_json AS data FROM evidence_records WHERE investigation_id=? ORDER BY evidence_id").all(investigationId) as {id:string;data:string}[];
+      const plan=[...current.evidence].sort((a,b)=>a.id.localeCompare(b.id));
+      const actual=recordRows.map((row)=>({id:row.id,record:JSON.parse(row.data)})).sort((a,b)=>a.id.localeCompare(b.id));
+      if(hashCanonical(actual)!==hashCanonical(plan.map((record)=>({id:record.id,record}))))issues.push("Evidence index differs from canonical investigation state.");
+      const actualMutations=(this.db.prepare("SELECT mutation_id AS id,mutation_json AS data FROM evidence_mutations WHERE investigation_id=?").all(investigationId) as {id:string;data:string}[]).map((row)=>({id:row.id,mutation:JSON.parse(row.data)})).sort((a,b)=>a.id.localeCompare(b.id));
+      const expectedMutations=current.evidence.flatMap((record)=>record.history).map((mutation)=>({id:mutation.id,mutation})).sort((a,b)=>a.id.localeCompare(b.id));
+      if(hashCanonical(actualMutations)!==hashCanonical(expectedMutations))issues.push("Evidence mutation index differs from canonical history.");
+    }catch{issues.push("Persisted investigation state is malformed.");}
+    return {...ledger,valid:issues.length===0,status:issues.length?"integrity_failure":hasStateBinding?"verified":"unknown_authenticity",issues,authenticityNote:hasStateBinding?ledger.authenticityNote:"Legacy ledger lacks a canonical initial/current state binding; local consistency does not establish authenticity."};
+  }
 
   appendCustomEvent(investigationId: string, eventType: LedgerEventType, payload: unknown, actorId = "local-investigator", recordedAt = this.now(), eventId = `${eventType}-${hashCanonical({ investigationId, payload, recordedAt }).slice(7, 23)}`): LedgerEvent {
     this.requireInvestigation(investigationId);

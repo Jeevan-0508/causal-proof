@@ -17,7 +17,7 @@ export function graphState(investigation: Investigation): GraphState {
   return { causalNodes: investigation.causalNodes, causalEdges: investigation.causalEdges, controls: investigation.controls };
 }
 
-export function validateGraphEdit(investigation: Investigation, candidate: GraphState): { valid: boolean; issues: ValidationIssue[] } {
+export function validateGraphEdit(investigation: Investigation, candidate: GraphState, options: {allowInactiveInterventionEvidence?:boolean} = {}): { valid: boolean; issues: ValidationIssue[] } {
   const parsed = GraphStateSchema.safeParse(candidate);
   if (!parsed.success) return { valid: false, issues: [{ code: "schema", severity: "error", message: parsed.error.issues[0]?.message ?? "Graph schema is invalid." }] };
   const issues: ValidationIssue[] = [];
@@ -36,7 +36,7 @@ export function validateGraphEdit(investigation: Investigation, candidate: Graph
   for (const edge of candidate.causalEdges) {
     for (const id of edge.interventionEvidenceIds) {
       if (!evidenceIds.has(id)) issues.push({ code: "unknown_intervention_evidence", severity: "error", message: `Edge ${edge.id} references unknown intervention evidence ${id}.`, hypothesisId: edge.id });
-      else if (evidenceById.get(id)?.status !== "active") issues.push({ code: "inactive_intervention_evidence", severity: "error", message: `Edge ${edge.id} references intervention evidence ${id} that is not active.`, hypothesisId: edge.id });
+      else if (evidenceById.get(id)?.status !== "active") issues.push({ code: "inactive_intervention_evidence", severity: options.allowInactiveInterventionEvidence ? "warning" : "error", message: `Edge ${edge.id} references intervention evidence ${id} that is not active.`, hypothesisId: edge.id });
     }
     if (edge.causalStatus === "established" && (edge.evidenceMode !== "interventional" || edge.interventionEvidenceIds.length === 0)) issues.push({ code: "unsupported_established_status", severity: "error", message: `Edge ${edge.id} cannot be established without active intervention evidence.`, hypothesisId: edge.id });
     for (const id of edge.confounderNodeIds) if (!nodeIds.has(id)) issues.push({ code: "unknown_confounder", severity: "error", message: `Edge ${edge.id} references unknown confounder node ${id}.`, hypothesisId: edge.id });

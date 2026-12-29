@@ -1,7 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
-import { hashCanonical } from "../domain/canonical";
+import { hashCanonical, hashEvidencePayload } from "../domain/canonical";
 import { InvestigationSchema, type DecisionReplay, type Investigation, type InvestigationBranch, type SimulationResult } from "../domain/types";
+import { investigationAtDecisionGraph } from "../domain/graph-history";
+import { replayDecisionPoint, defaultDecisionAlternatives, evaluateDecisionAlternative, createInvestigationBranch } from "../domain/replay";
+import { GraphStateSchema, graphState, validateGraphEdit } from "../domain/workbench";
 import { verifyLedgerEvents, type LedgerEvent, type LedgerVerification } from "./ledger";
 import type { InvestigationRepository } from "./sqlite";
 import type { CopilotReview, CopilotRun } from "../copilot/types";
@@ -110,6 +113,7 @@ export function verifyInvestigationPackage(input: unknown): PortableVerification
   const issues: string[] = [];
   const codes: string[] = [];
   const fail = (code: string, message: string) => { codes.push(code); issues.push(`${code}: ${message}`); };
+  try {
   if (!input || typeof input !== "object") return { valid: false, structuralValid: false, semanticValid: false, integrity: { valid: false, status: "integrity_failure", checkedEvents: 0, headHash: null, issues: ["Package must be an object."], authenticityNote: "Package is not valid." }, issues: ["STRUCTURE_INVALID: Package must be an object."], codes: ["STRUCTURE_INVALID"], trust: "untrusted_self_consistent", authenticity: "not_established" };
   const pack = input as Partial<PortableInvestigationPackage>;
   if (pack.packageVersion !== PORTABLE_PACKAGE_VERSION) fail("PACKAGE_VERSION_UNSUPPORTED", `Unsupported package version: ${String(pack.packageVersion)}.`);
@@ -136,25 +140,48 @@ export function verifyInvestigationPackage(input: unknown): PortableVerification
     for (const mutation of pack.evidenceMutations) if (mutation.evidenceId && !investigation.evidence.some((record) => record.id === mutation.evidenceId)) fail("CROSS_REFERENCE_INVALID", `Mutation references unknown evidence: ${mutation.id}.`);
     if (investigation.evidence.some((record) => record.history.some((mutation, index, all) => index > 0 && Date.parse(mutation.recordedAt) < Date.parse(all[index - 1]!.recordedAt)))) fail("MUTATION_ORDER_INVALID", "Evidence mutation history is not ordered by recorded time.");
   }
+  if(investigation){
+    for(const record of investigation.evidence){
+      if(hashEvidencePayload(record.payload)!==record.integrityHash||hashEvidencePayload(record.originalPayload)!==record.originalIntegrityHash)fail("EVIDENCE_HASH_MISMATCH",`Evidence payload hash mismatch: ${record.id}.`);
+      if(record.history.length===0||record.history.at(-1)?.nextStatus!==record.status||record.history.some((mutation,index)=>mutation.evidenceId!==record.id||mutation.originalIntegrityHash!==record.originalIntegrityHash||(index===0?(mutation.kind!=="created"||mutation.previousStatus!==null):mutation.previousStatus!==record.history[index-1].nextStatus)))fail("EVIDENCE_HISTORY_INVALID",`Evidence custody history inconsistent: ${record.id}.`);
+    }
+    const identitySets=[investigation.events.map((item)=>item.id),investigation.evidence.map((item)=>item.id),investigation.causalNodes.map((item)=>item.id),investigation.causalEdges.map((item)=>item.id),investigation.controls.map((item)=>item.id)];
+    if(identitySets.some((ids)=>new Set(ids).size!==ids.length))fail("DUPLICATE_IDENTITY","Investigation contains duplicate identities.");
+    const latestBound=Array.isArray(pack.auditEvents)?pack.auditEvents.filter((event)=>["investigation.created","investigation.saved"].includes(event.eventType)&&typeof (event.payload as {investigationHash?:unknown})?.investigationHash==="string").at(-1):undefined;
+    if(latestBound&&(latestBound.payload as {investigationHash:string}).investigationHash!==hashCanonical(investigation))fail("STATE_BINDING_MISMATCH","Investigation differs from its latest ledger-bound canonical state.");
+  }
   const evidenceIds = new Set(investigation?.evidence.map((record) => record.id) ?? []);
   const eventIds = new Set(investigation?.events.map((event) => event.id) ?? []);
-  const graphHashes = new Set<string>();
   if (Array.isArray(pack.graphVersions)) pack.graphVersions.forEach((version, index) => {
     if (Number(version.version) !== index + 1) fail("GRAPH_VERSION_SEQUENCE_INVALID", `Graph version sequence is invalid at ${version.version}.`);
-    if (graphHashes.has(version.graphHash)) fail("GRAPH_VERSION_DUPLICATE", `Duplicate graph version hash: ${version.graphHash}.`);
-    graphHashes.add(version.graphHash);
+    if(!GraphStateSchema.safeParse(version.graph).success||!Number.isFinite(Date.parse(version.createdAt)))fail("GRAPH_SCHEMA_INVALID",`Malformed graph version ${version.version}.`);
+    if(index>0&&Date.parse(version.createdAt)<Date.parse(pack.graphVersions![index-1].createdAt))fail("GRAPH_VERSION_ORDER_INVALID",`Graph revision times are not ordered: ${version.version}.`);
     if (version.graph && hashCanonical(version.graph) !== version.graphHash) fail("GRAPH_HASH_MISMATCH", `Graph hash mismatch at version ${version.version}.`);
   });
+  if(investigation&&Array.isArray(pack.graphVersions)&&pack.graphVersions.length>0&&hashCanonical(graphState(investigation))!==pack.graphVersions.at(-1)?.graphHash)fail("GRAPH_CURRENT_MISMATCH","The current graph differs from its latest revision.");
   const replayIds = new Set<string>();
   const replayHashes = new Set<string>();
   if (Array.isArray(pack.replays)) pack.replays.forEach((replay) => {
     replayIds.add(replay.replayId);
     replayHashes.add(replay.replayHash);
-    const { replayHash, ...replayWithoutHash } = replay;
-    if (replayHash !== hashCanonical(replayWithoutHash)) fail("REPLAY_HASH_MISMATCH", `Replay hash mismatch: ${replay.replayId}.`);
+    const { replayHash, replayId, ...replayWithoutHash } = replay;
+    const replayDigest=hashCanonical(replayWithoutHash);
+    if (replayHash !== replayDigest || replayId!==`replay-${replayDigest.slice(7,23)}`) fail("REPLAY_HASH_MISMATCH", `Replay hash mismatch: ${replay.replayId}.`);
     if (replay.investigationId !== investigation?.id) fail("CROSS_REFERENCE_INVALID", `Replay belongs to another investigation: ${replay.replayId}.`);
     if (replay.knownEventIds.some((id) => !eventIds.has(id)) || replay.generatedAlertIds.some((id) => !eventIds.has(id)) || replay.knownEvidenceIds.some((id) => !evidenceIds.has(id))) fail("REPLAY_REFERENCE_INVALID", `Replay references unknown records: ${replay.replayId}.`);
     if (replay.hindsightExcludedEventIds.some((id) => replay.knownEventIds.includes(id)) || replay.hindsightExcludedEvidenceIds.some((id) => replay.knownEvidenceIds.includes(id))) fail("HINDSIGHT_BOUNDARY_INVALID", `Replay known and excluded sets overlap: ${replay.replayId}.`);
+    if(investigation&&Array.isArray(pack.graphVersions)){
+      try {
+        const scope=investigationAtDecisionGraph(investigation,pack.graphVersions,replay.decisionPoint.id).investigation;
+        const expected=replayDecisionPoint(scope,replay.decisionPoint.id);
+        const exact=["decisionPoint","knowledgeCutoff","knownEventIds","knownEvidenceIds","generatedAlertIds","priorDecisionIds","applicableControlIds","historicalEvidenceMutationIds","snapshotHash","graphVersionHash","controlConfigurationHash"] as const;
+        const mismatch=exact.some((key)=>hashCanonical(replay[key])!==hashCanonical(expected[key]));
+        // Later append-only records can extend hindsight-excluded sets. An old
+        // immutable replay may omit these new IDs, but cannot include known or
+        // nonexistent IDs as excluded.
+        if(mismatch||replay.hindsightExcludedEventIds.some((id)=>!expected.hindsightExcludedEventIds.includes(id))||replay.hindsightExcludedEvidenceIds.some((id)=>!expected.hindsightExcludedEvidenceIds.includes(id)))fail("REPLAY_SCOPE_MISMATCH",`Replay known snapshot does not match historical records: ${replay.replayId}.`);
+      }catch{fail("REPLAY_SCOPE_MISMATCH",`Replay cannot be reconstructed: ${replay.replayId}.`);}
+    }
   });
   if (Array.isArray(pack.simulations)) pack.simulations.forEach((simulation) => {
     const { inputHash, ...inputWithoutHash } = simulation.input;
@@ -164,11 +191,26 @@ export function verifyInvestigationPackage(input: unknown): PortableVerification
   if (Array.isArray(pack.branches)) pack.branches.forEach((branch) => {
     if (!replayHashes.has(branch.replayHash)) fail("BRANCH_REPLAY_INVALID", `Branch replay is not present in the package: ${branch.id}.`);
     if (branch.availableEventIds.some((id) => !eventIds.has(id)) || branch.availableEvidenceIds.some((id) => !evidenceIds.has(id))) fail("BRANCH_REFERENCE_INVALID", `Branch references unknown records: ${branch.id}.`);
+    if(investigation&&Array.isArray(pack.graphVersions)&&Array.isArray(pack.simulations)&&Array.isArray(pack.replays)){
+      try{
+        const replay=pack.replays.find((item)=>item.replayHash===branch.replayHash);
+        if(!replay)throw new Error("Missing replay");
+        const scope=investigationAtDecisionGraph(investigation,pack.graphVersions,branch.forkDecisionPointId).investigation;
+        const alternative=defaultDecisionAlternatives(scope,replay).find((item)=>item.id===branch.chosenAlternativeId);
+        if(!alternative)throw new Error("Unknown alternative");
+        const expected=evaluateDecisionAlternative(scope,replay,alternative,branch.seed);
+        const canonicalBranch=createInvestigationBranch(scope,replay,expected,branch.forkedAt);
+        if(hashCanonical(canonicalBranch)!==hashCanonical(branch))fail("BRANCH_RESULT_MISMATCH",`Branch result binding differs: ${branch.id}.`);
+        const simulation=pack.simulations.find((item)=>item.input.inputHash===branch.simulationInputHash);
+        if(!simulation||hashCanonical(simulation)!==hashCanonical(expected.simulation))fail("SIMULATION_RESULT_MISMATCH",`Recomputed simulation differs: ${branch.id}.`);
+      }catch{fail("BRANCH_RESULT_MISMATCH",`Branch cannot be reconstructed: ${branch.id}.`);}
+    }
   });
+  if(Array.isArray(pack.simulations)&&Array.isArray(pack.branches))for(const simulation of pack.simulations)if(!pack.branches.some((branch)=>branch.simulationInputHash===simulation.input.inputHash))fail("SIMULATION_RESULT_MISMATCH","Simulation has no linked reproducible branch.");
   for (const run of pack.copilotRuns ?? []) {
     if (run.investigationId !== investigation?.id || run.answer.investigationId !== investigation?.id) fail("COPILOT_IDENTITY_INVALID", `Copilot run belongs to another investigation: ${run.runId}.`);
     if (!CopilotAnswerSchema.safeParse(run.answer).success) fail("COPILOT_SCHEMA_INVALID", `Copilot answer is malformed: ${run.runId}.`);
-    for (const claim of run.answer.claims) for (const citation of claim.evidenceReferences) if (!evidenceIds.has(citation.evidenceId) || citation.investigationId !== investigation?.id) fail("COPILOT_CITATION_INVALID", `Copilot citation is not package-authorized: ${claim.claimId}.`);
+    for (const claim of run.answer.claims) for (const citation of claim.evidenceReferences) if (!evidenceIds.has(citation.evidenceId) || citation.investigationId !== investigation?.id || (run.knowledgeCutoff!==null && !investigation?.evidence.some((record)=>record.id===citation.evidenceId&&Date.parse(record.availableAt)<=Date.parse(run.knowledgeCutoff!)))) fail("COPILOT_CITATION_INVALID", `Copilot citation is not package-authorized: ${claim.claimId}.`);
   }
   const suggestionIds = new Set((pack.copilotRuns ?? []).flatMap((run) => run.answer.recommendations.map((recommendation) => recommendation.actionId)));
   for (const review of pack.copilotReviews ?? []) if (review.investigationId !== investigation?.id || !suggestionIds.has(review.suggestionId)) fail("REVIEW_REFERENCE_INVALID", `Copilot review references an unavailable suggestion: ${review.reviewId}.`);
@@ -184,8 +226,12 @@ export function verifyInvestigationPackage(input: unknown): PortableVerification
     if (manifest.scientificLimitationsHash !== hashCanonical(pack.scientificLimitations)) fail("LIMITATIONS_HASH_MISMATCH", "Scientific limitations hash mismatch.");
   } else fail("MANIFEST_MISSING", "Integrity manifest is missing.");
   const structuralValid = !codes.some((code) => ["PACKAGE_VERSION_UNSUPPORTED", "SECTION_MISSING", "SECTION_MALFORMED", "INVESTIGATION_SCHEMA_INVALID", "SECRET_LIKE_CONTENT"].includes(code));
-  const semanticValid = !codes.some((code) => ["IDENTITY_MISMATCH", "CROSS_REFERENCE_INVALID", "MUTATION_SET_MISMATCH", "MUTATION_ORDER_INVALID", "GRAPH_VERSION_SEQUENCE_INVALID", "GRAPH_VERSION_DUPLICATE", "GRAPH_HASH_MISMATCH", "REPLAY_HASH_MISMATCH", "REPLAY_REFERENCE_INVALID", "HINDSIGHT_BOUNDARY_INVALID", "SIMULATION_INPUT_HASH_MISMATCH", "BRANCH_REPLAY_INVALID", "BRANCH_REFERENCE_INVALID", "COPILOT_IDENTITY_INVALID", "COPILOT_SCHEMA_INVALID", "COPILOT_CITATION_INVALID", "REVIEW_REFERENCE_INVALID"].includes(code));
+  const semanticValid = !codes.some((code) => ["IDENTITY_MISMATCH", "CROSS_REFERENCE_INVALID", "MUTATION_SET_MISMATCH", "MUTATION_ORDER_INVALID", "GRAPH_VERSION_SEQUENCE_INVALID", "GRAPH_VERSION_DUPLICATE", "GRAPH_HASH_MISMATCH", "REPLAY_HASH_MISMATCH", "REPLAY_REFERENCE_INVALID", "HINDSIGHT_BOUNDARY_INVALID", "SIMULATION_INPUT_HASH_MISMATCH", "BRANCH_REPLAY_INVALID", "BRANCH_REFERENCE_INVALID", "COPILOT_IDENTITY_INVALID", "COPILOT_SCHEMA_INVALID", "COPILOT_CITATION_INVALID", "REVIEW_REFERENCE_INVALID","EVIDENCE_HASH_MISMATCH","EVIDENCE_HISTORY_INVALID","STATE_BINDING_MISMATCH","DUPLICATE_IDENTITY","GRAPH_SCHEMA_INVALID","GRAPH_VERSION_ORDER_INVALID","GRAPH_CURRENT_MISMATCH","REPLAY_SCOPE_MISMATCH","BRANCH_RESULT_MISMATCH","SIMULATION_RESULT_MISMATCH"].includes(code));
   return { valid: issues.length === 0, structuralValid, semanticValid, integrity, issues, codes, trust: "untrusted_self_consistent", authenticity: "not_established" };
+  } catch {
+    fail("STRUCTURE_INVALID","A nested package record is malformed.");
+    return {valid:false,structuralValid:false,semanticValid:false,integrity:{valid:false,status:"integrity_failure",checkedEvents:0,headHash:null,issues:["Package structure invalid."],authenticityNote:"Package was not verified."},issues,codes,trust:"untrusted_self_consistent",authenticity:"not_established"};
+  }
 }
 
 export function importInvestigationPackage(repo: InvestigationRepository, input: unknown, actorId = "package-import"): Investigation {

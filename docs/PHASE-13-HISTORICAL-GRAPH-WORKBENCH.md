@@ -67,5 +67,6 @@ layout including malformed/cyclic input.
 
 The authenticated Playwright scenario now also authors two actual nodes,
 connects them, links retained evidence and verifies plausible observational
-status. Phase 12 exact-archive browser test passed independently on Windows;
-this expanded Phase 13 scenario requires a fresh run before release.
+status. Phase 12 exact-archive browser test passed independently on Windows. The expanded
+Phase 13 scenario also passed independently on the exact Phase 13 source
+archive (1/1 actual Windows Chrome 159.0.8154.108, 12.7 seconds, total 19.4 seconds).
