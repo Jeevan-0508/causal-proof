@@ -1,0 +1,36 @@
+import { expect, test } from "@playwright/test";
+
+test("event import creates a fresh persisted case without demo evidence or stale analysis", async ({ page }) => {
+  const credentials = {username:"import-admin",displayName:"Import Test Administrator",password:"synthetic-test-password-1234"};
+  const boot = await page.request.post("/api/auth/bootstrap",{headers:{"x-bootstrap-token":"playwright-only-bootstrap"},data:credentials});
+  expect(boot.status()).toBe(201);
+  const login = await page.request.post("/api/auth/login",{data:credentials});
+  expect(login.status()).toBe(200);
+  await page.goto("/");
+  await expect(page.getByRole("heading",{name:"No investigation assigned"})).toBeVisible();
+  const summary = "Synthetic unrelated service outage";
+  const record = {id:"new-event",kind:"observation",occurredAt:"2026-04-08T08:00:00Z",ingestedAt:"2026-04-08T12:00:00Z",actorId:"operator",accountId:"service",summary,sourceRef:"fixture://outage",attributes:{}};
+  await page.locator('input[type=file]').setInputFiles({name:"outage.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify([record]))});
+  await expect(page.getByText(summary)).toBeVisible();
+  await expect(page.getByText("No evidence or causal hypotheses have been established for this case.")).toBeVisible();
+  await expect(page.getByText("Imported events · source truth unverified")).toBeVisible();
+  await page.getByRole("button",{name:/Evidence intelligence/}).click();
+  await expect(page.getByText("No evidence records have been supplied.")).toBeVisible();
+  await page.getByRole("button",{name:/Causal hypotheses/}).click();
+  await expect(page.getByText("No causal hypotheses have been supplied.")).toBeVisible();
+  await expect(page.getByText("Coordinated account use")).toHaveCount(0);
+  await page.getByRole("button",{name:/Decision replay/}).click();
+  await expect(page.getByText("No decision points have been supplied.")).toBeVisible();
+  await page.getByRole("button",{name:/Counterfactual lab/}).click();
+  await expect(page.getByRole("button",{name:/Run deterministic simulation/})).toBeDisabled();
+  await page.getByRole("button",{name:/Investigation library/}).click();
+  await expect(page.getByText(/Imported events/).first()).toBeVisible();
+  const firstUrl=page.url();
+  await page.locator('input[type=file]').setInputFiles({name:"outage.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify([{...record,id:"second-event",summary:"Second independent event"}]))});
+  await expect(page.getByText("Second independent event")).toBeVisible();
+  expect(page.url()).not.toBe(firstUrl);
+  await expect(page.getByText(summary)).toHaveCount(0);
+  await page.goto(firstUrl);
+  await expect(page.getByText(summary)).toBeVisible();
+  await expect(page.getByText("Second independent event")).toHaveCount(0);
+});

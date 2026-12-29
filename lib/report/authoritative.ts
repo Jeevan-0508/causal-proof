@@ -39,7 +39,7 @@ export type AuthoritativeReport = ReturnType<typeof exportReport> & {
   limitations: string[];
 };
 
-const knowledgeTime = (event: Investigation["events"][number]) => event.knowledgeAt ?? event.detectedAt ?? event.ingestedAt;
+import { eventKnowledgeTime as knowledgeTime } from "../domain/knowledge";
 
 function latestCutoff(investigation: Investigation): string {
   return investigation.events.map(knowledgeTime).sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? investigation.events[0]?.ingestedAt ?? new Date(0).toISOString();

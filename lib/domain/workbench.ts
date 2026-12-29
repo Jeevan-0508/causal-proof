@@ -62,7 +62,7 @@ export type ForensicTimelineRow = {
   flags: TimelineItem["flags"];
 };
 
-const eventKnowledge = (event: IncidentEvent) => event.knowledgeAt ?? event.detectedAt ?? event.ingestedAt;
+import { eventKnowledgeTime as eventKnowledge } from "./knowledge";
 
 export function buildForensicTimeline(investigation: Investigation, cutoff?: string): ForensicTimelineRow[] {
   const cutoffTime = cutoff ? Date.parse(cutoff) : Number.POSITIVE_INFINITY;

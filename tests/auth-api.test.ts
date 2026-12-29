@@ -50,6 +50,41 @@ describe("authenticated API boundary", () => {
     const signedOut = await logout(new Request("http://localhost/api/auth/logout", { method: "POST", headers: { cookie, "x-csrf-token": payload.csrfToken } })); expect(signedOut.status).toBe(200); expect((await listInvestigations(new Request("http://localhost/api/investigations", { headers: { cookie } }))).status).toBe(401);
   });
 
+  it("persists fresh event imports independently under an authenticated normal account", async () => {
+    setup();
+    const credentials = {username:"case-admin",displayName:"Case Admin",password:"synthetic test password"};
+    expect((await bootstrap(new Request("http://localhost/api/auth/bootstrap",{method:"POST",headers:{"x-bootstrap-token":"explicit-bootstrap-token","content-type":"application/json"},body:JSON.stringify(credentials)}))).status).toBe(201);
+    const loggedIn = await login(new Request("http://localhost/api/auth/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(credentials)}));
+    const cookie=sessionCookie(loggedIn); const {csrfToken}=await loggedIn.json();
+    const {createImportedInvestigation}=await import("../lib/domain/import");
+    const a=createImportedInvestigation([{...demoInvestigation.events[0],id:"new-a"}]); const b=createImportedInvestigation([{...demoInvestigation.events[0],id:"new-b"}]);
+    for (const investigation of [a,b]) {
+      const result=await createInvestigation(new Request("http://localhost/api/investigations",{method:"POST",headers:{cookie,"x-csrf-token":csrfToken,"content-type":"application/json"},body:JSON.stringify({investigation})}));
+      expect(result.status).toBe(201);
+      const read=await getInvestigation(new Request("http://localhost/api/investigations",{headers:{cookie}}),{params:Promise.resolve({id:investigation.id})});
+      expect(read.status).toBe(200); const payload=await read.json(); expect(payload.investigation).toEqual(investigation); expect(payload.branches).toEqual([]);
+    }
+    const listed=await listInvestigations(new Request("http://localhost/api/investigations",{headers:{cookie}})); expect((await listed.json()).investigations.map((item:{id:string})=>item.id).sort()).toEqual([a.id,b.id].sort());
+  });
+
+  it("refuses ordinary case creation from the dedicated demo identity", async () => {
+    setup();
+    process.env.CAUSAL_PROOF_DEMO_MODE="true";
+    const {hashPassword}=await import("../lib/security/store");
+    const security=openSecurityStore();
+    const user=security.createUser({username:"demo-lead",displayName:"Synthetic Demo Lead",role:"lead_investigator",passwordHash:await hashPassword("synthetic demo test password")});
+    security.close();
+    try {
+      const session=await login(new Request("http://localhost/api/auth/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({username:user.username,password:"synthetic demo test password"})}));
+      const cookie=sessionCookie(session); const {csrfToken}=await session.json();
+      const {createImportedInvestigation}=await import("../lib/domain/import");
+      const investigation=createImportedInvestigation([demoInvestigation.events[0]]);
+      const result=await createInvestigation(new Request("http://localhost/api/investigations",{method:"POST",headers:{cookie,"x-csrf-token":csrfToken,"content-type":"application/json"},body:JSON.stringify({investigation})}));
+      expect(result.status).toBe(403);
+      const listed=await listInvestigations(new Request("http://localhost/api/investigations",{headers:{cookie}})); expect((await listed.json()).investigations).toEqual([]);
+    } finally {delete process.env.CAUSAL_PROOF_DEMO_MODE;}
+  });
+
   it("rate-limits repeated invalid credentials", async () => {
     setup();
     await bootstrap(new Request("http://localhost/api/auth/bootstrap", { method: "POST", headers: { "content-type": "application/json", "x-bootstrap-token": "explicit-bootstrap-token" }, body: JSON.stringify({ username: "admin.user", displayName: "Admin", password: "correct horse battery staple" }) }));

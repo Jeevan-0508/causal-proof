@@ -12,7 +12,7 @@ import type {
   InvestigationBranch,
 } from "./types";
 
-const knowledgeTime = (event: Investigation["events"][number]) => event.knowledgeAt ?? event.detectedAt ?? event.ingestedAt;
+import { eventKnowledgeTime as knowledgeTime } from "./knowledge";
 
 export function getDecisionPoints(investigation: Investigation): DecisionPoint[] {
   return investigation.events

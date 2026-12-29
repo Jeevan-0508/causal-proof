@@ -17,6 +17,7 @@ export async function POST(request: Request) {
   let auth = null;
   try {
     enforceRequestSize(request); auth = requireAuth(request); requireCsrf(request, auth); requirePermission(auth, "investigation.create");
+    if (auth.user.username === "demo-lead" && process.env.CAUSAL_PROOF_DEMO_MODE === "true") throw new AuthError("The synthetic demo identity cannot create ordinary investigations.", 403);
     const body = await request.json().catch(() => ({}));
     const investigation = repo.createInvestigation(body?.investigation, auth.user.id);
     auth.security.addMembership(investigation.id, auth.user.id, auth.user.role === "administrator" ? "lead_investigator" : auth.user.role, auth.user.id);

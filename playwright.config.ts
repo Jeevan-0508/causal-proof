@@ -10,12 +10,12 @@ for (const suffix of ["", "-wal", "-shm"]) fs.rmSync(`${e2eDatabase}${suffix}`, 
 
 export default defineConfig({
   testDir: "./tests/e2e",
-  testIgnore: "**/showcase.spec.ts",
+  testIgnore: ["**/showcase.spec.ts", "**/import-isolation.spec.ts"],
   // The demo suite mutates one local SQLite investigation; parallel workers race on shared state.
   fullyParallel: false,
   workers: 1,
   reporter: "list",
-  use: { baseURL: "http://localhost:3100", trace: "on-first-retry" },
-  webServer: { command: "npm run dev -- --port 3100", url: "http://localhost:3100", reuseExistingServer: false, timeout: 120_000, env: { CAUSAL_PROOF_DB_PATH: e2eDatabase, CAUSAL_PROOF_DEMO_DB_PATH: e2eDatabase, CAUSAL_PROOF_KEY_DIR: e2eKeyDirectory, CAUSAL_PROOF_DEMO_KEY_DIR: e2eKeyDirectory, CAUSAL_PROOF_ANCHOR_DIR: e2eAnchorDirectory, CAUSAL_PROOF_DEMO_ANCHOR_DIR: e2eAnchorDirectory, CAUSAL_PROOF_DEMO_MODE: "true", CAUSAL_PROOF_BOOTSTRAP_TOKEN: "playwright-only-bootstrap" } },
+  use: { baseURL: "http://127.0.0.1:3100", trace: "on-first-retry", ...(process.env.PLAYWRIGHT_CHROMIUM_PATH ? { launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH } } : {}) },
+  webServer: { command: "npm run dev -- --hostname 127.0.0.1 --port 3100", url: "http://127.0.0.1:3100", reuseExistingServer: false, timeout: 120_000, env: { CAUSAL_PROOF_DB_PATH: e2eDatabase, CAUSAL_PROOF_DEMO_DB_PATH: e2eDatabase, CAUSAL_PROOF_KEY_DIR: e2eKeyDirectory, CAUSAL_PROOF_DEMO_KEY_DIR: e2eKeyDirectory, CAUSAL_PROOF_ANCHOR_DIR: e2eAnchorDirectory, CAUSAL_PROOF_DEMO_ANCHOR_DIR: e2eAnchorDirectory, CAUSAL_PROOF_DEMO_MODE: "true", CAUSAL_PROOF_BOOTSTRAP_TOKEN: "playwright-only-bootstrap" } },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
 });

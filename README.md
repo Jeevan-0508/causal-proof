@@ -102,8 +102,8 @@ causal certainty.
 ## Run locally
 
 ```bash
-npm install
-npm run dev
+npm ci
+npm run dev -- --hostname 127.0.0.1
 ```
 
 Open `http://localhost:3000`.
@@ -115,6 +115,7 @@ npm test
 npm run typecheck
 npm run build
 npm run test:e2e
+npx playwright test -c playwright.import.config.ts
 npm audit
 npm run verify:package -- path/to/exported.causalproof.json
 npm run measure:phase8
@@ -122,6 +123,8 @@ npm run build:showcase
 npm run verify:showcase
 npm run test:e2e:showcase
 ```
+
+Use Node.js 22 (CI) or Node.js 24 (local verification); keep the lockfile. For a fresh real investigation, sign in with a bootstrap-created administrator, choose **Import events into a new investigation**, and select an event JSON/CSV file. From an open case, **Import events** creates another independently identified case. Imports contain only events: no evidence, causal graph, controls, or conclusions are inherited. See [Phase 11 investigation integrity](docs/PHASE-11-INVESTIGATION-INTEGRITY.md) for a sample, exact limitations, validation and roadmap.
 
 The first Playwright run may require `npx playwright install chromium`. For a normal local run, set `CAUSAL_PROOF_BOOTSTRAP_TOKEN`, start the app, and use the bootstrap form to create the first administrator. There is no default administrator password.
 
