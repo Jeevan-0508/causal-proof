@@ -83,11 +83,44 @@ Llama invocation is claimed. See [model details](LOCAL-MODEL-VALIDATION.md).
 Independent exact-archive Windows Chrome 159.0.8154.108 Phase 12 and Phase 13
 browser proofs passed before this release candidate. In the Phase 16 expanded
 run, test selectors matching both the new radio/file controls and the intended
-text/submit controls were narrowed to exact roles/labels. This is a test-only
-correction, not an assertion that the product itself failed or was fixed.
-A cold full-app browser run of 30 seconds timed out on the first challenge test
-while seven subsequent cases passed; the cold test budget is now 90 seconds
-without automatic retries. Final actual browser outcomes follow.
+text/submit controls were narrowed to exact roles/labels. After those test-only
+corrections, the file-retention, graph-authoring and case-isolation scenario
+passed 1/1 (12.1 seconds, 16.9 seconds total) against the original Phase 16
+implementation. Static showcase browser tests passed 4/4.
+
+The full app demo initially returned 7/8: the first evidence-challenge test
+timed out. A warm, focused 90-second retest reproduced the real cause:
+the enabled Record challenge button was outside the viewport and Playwright's
+automatic scroll could not reach it. This was a real UX defect, not merely
+cold startup latency. The correction made the fixed evidence drawer vertically
+scrollable within the visual viewport, retained mobile navigation icons and
+gave navigation controls explicit accessible names; a short 390×500 browser
+regression checks the mutation button is reachable without forcing clicks.
+Test timeouts were increased to accommodate slow cold compilation without
+retrying real failures.
+
+The corrected implementation archive was separately checksum-verified and
+clean-room installed (commit `4677e5c58334e55ed6ab9ccd460b4d2168885e20`,
+tree `844b21bf916a72c7cc8b7e07f49742ff73d76fda`,
+ZIP SHA-256 `be0af038de737bb04d5743aae3f7350e6d3d65c476048b33d019c1b519659209`).
+All 239 source entries passed path/source-only inspection. Fresh install of
+113 packages, default 120 passed + 2 explicit provider skips, lint 105,
+typecheck, production build, real HTTP smoke 14/14, showcase build/verify/
+rollback and identical static artifact hash, npm audit 0 all passed again.
+A source diff confirms no changes to domain, persistence, security, provider
+or API implementation from the earlier genuine 2/2 provider-proof commit.
+Independent actual corrected Windows Chrome full demo and short mobile suite
+then passed **9/9** (36.4 seconds total): the previously blocked desktop
+evidence challenge completed in 10.0 seconds, and the short-mobile drawer
+challenge reachability test in 2.2 seconds. This is measured recovery of the
+real browser UX defect, not a forced click or timeout workaround.
+The same exact corrected archive also passed authenticated import/file-byte
+custody/graph/case-isolation **1/1** (17.4 seconds total) and static showcase
+**4/4** (5.9 seconds total). All three actual Windows Chrome suites completed
+with exit 0: **14/14 browser tests**, including the nine desktop/mobile
+full-app tests. Disposable test servers were closed. The final source differs
+from this verified corrected product only in documentation recording these
+results.
 
 ## Outstanding external acceptance
 

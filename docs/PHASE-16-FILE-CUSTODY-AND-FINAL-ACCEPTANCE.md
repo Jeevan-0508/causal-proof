@@ -78,10 +78,13 @@ the final release evidence document.
 
 The expanded authenticated Playwright scenario includes exact byte custody,
 graph hypotheses and cross-case isolation. Prior Phase 12 and 13 real
-Windows Chrome proofs passed; the expanded current candidate must execute
-before final acceptance. The cloud's missing Chromium and denied pinned browser
-download remain known limitations of that environment, not claimed browser
-success.
+Windows Chrome proofs passed. The corrected Phase 16 archive also passed
+actual independent Windows Chrome 159.0.8154.108 full app/mobile 9/9,
+authenticated import/file custody/graph 1/1 and static showcase 4/4 (all exit
+0, fourteen browser tests). The full app initially reproduced an actual
+viewport overflow defect in the evidence drawer, which was corrected and
+then retested successfully. See [final local technical candidate](FINAL-LOCAL-TECHNICAL-CANDIDATE.md)
+for exact archive identities, clean-room runs and browser evidence.
 
 See [Phase 15](PHASE-15-PRIVATE-SECURITY-AND-RECOVERY.md) for genuine local
 Keycloak/OpenBao technical proofs and bounded production gaps, and

@@ -16,7 +16,7 @@ portable verification call the same byte-proof function.
       envelope; GREEN fail closed.
 - [x] UI file input supports explicit selection and evidence entry; show byte
       proof and payload, no base64 in PDF. Extend real browser scenario.
-- [ ] Verify full suite, pinned provider integrations, launch production-style
+- [x] Verify full suite, pinned provider integrations, launch production-style
       isolated loopback from clean source, record exact commands/results and
       existing multi-model pass/fail evidence. Package clean source and
       operational instructions. No remote push until user-approved full gate.

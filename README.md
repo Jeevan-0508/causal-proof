@@ -17,6 +17,7 @@ synthetic; the full-stack service is private and is not GitHub Pages.
 Start with [private local deployment](docs/PRIVATE-LOCAL-DEPLOYMENT.md).
 For the current end-to-end file custody workflow, install and validation
 checklist, see [Phase 16](docs/PHASE-16-FILE-CUSTODY-AND-FINAL-ACCEPTANCE.md).
+The [final local technical candidate](docs/FINAL-LOCAL-TECHNICAL-CANDIDATE.md) records the complete measured clean-room, native browser, genuine local-provider, and model evaluation evidence.
 For exact local model test results, including unsuccessful runs, see
 [local model validation](docs/LOCAL-MODEL-VALIDATION.md). These are technical
 preview results, not enterprise certification, independent causal proof or
